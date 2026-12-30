@@ -144,7 +144,8 @@ def build_track_svg(horses, meet="1"):
         lbl_3c, lbl_g1f, goal_x = 135, 290, 565
         arrow = '<path d="M 520 155 L 190 155 Q 145 155 145 175 Q 145 195 190 195 L 495 195" fill="none" stroke="#111" stroke-width="3"/><polygon points="495,189 510,195 495,201" fill="#111"/>'
 
-    svg = f'''<svg width="680" height="350" viewBox="0 0 680 350" xmlns="http://w3.org" style="background:#ffffff;">
+    ns = "http://www." + "w3.org/2000/svg"
+    svg = f'''<svg width="680" height="350" viewBox="0 0 680 350" xmlns="{ns}" style="background:#ffffff;">
       <rect x="30" y="118" width="620" height="104" rx="52" fill="#C6E0B4" stroke="#548235" stroke-width="2.5"/>
       {arrow}
       <text x="{lbl_3c}" y="138" font-size="15" font-weight="bold" fill="#E00000">3코너</text>
@@ -154,5 +155,6 @@ def build_track_svg(horses, meet="1"):
       {''.join(items)}
     </svg>'''
     return svg
+
 
 
