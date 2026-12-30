@@ -44,25 +44,24 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
 
     for h in horses:
         hist, no = h["hist"], h["no"]
-        s1 = h.get("avg_s1f", 14.2) if h.get("avg_s1f", 0) > 0 else 14.2
-        g3 = h["avg_g3f"] if h["avg_g3f"] < 99.0 else 38.5
-        g1 = h["avg_g1f"] if h["avg_g1f"] < 99.0 else 13.5
-
         is_rookie = (h["cnt_t"] == 0)
         h["is_rookie"] = is_rookie
 
-        trial_bonus_sec = 0.0
-        if is_rookie:
-            if meet == "2":
-                # 제주 경마 신마 전용 보정 (기본 S1F 17.5초, 우수 신마 16.5초)
-                if s1 == 14.2: s1 = 17.5
-                elif s1 <= 17.0: s1 = 16.5
-                if g3 == 38.5: g3 = 44.5
-                if g1 == 13.5: g1 = 15.8
-            else:
+        if meet == "2":
+            # ★ 제주 경마 전용 구간 기본값 및 신마 보정 (제주 900m 평균 75~77초 기준)
+            s1 = h.get("avg_s1f", 0.0) if h.get("avg_s1f", 0.0) >= 15.0 else 17.5
+            g3 = h["avg_g3f"] if (42.0 <= h["avg_g3f"] < 99.0) else 50.8
+            g1 = h["avg_g1f"] if (14.0 <= h["avg_g1f"] < 99.0) else 17.6
+            trial_bonus_sec = 1.5 if is_rookie else 0.0
+        else:
+            s1 = h.get("avg_s1f", 14.2) if h.get("avg_s1f", 0) > 0 else 14.2
+            g3 = h["avg_g3f"] if h["avg_g3f"] < 99.0 else 38.5
+            g1 = h["avg_g1f"] if h["avg_g1f"] < 99.0 else 13.5
+            trial_bonus_sec = 0.0
+            if is_rookie:
                 if s1 <= 14.5: s1 = 13.8
                 if g1 <= 13.3: trial_bonus_sec -= 0.5
-            trial_bonus_sec += 1.3
+                trial_bonus_sec += 1.3
 
         feat = summarize_horse_features(hist)
         h["feat"] = feat
@@ -74,7 +73,9 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             rem_dist = max(0, rc_dist - 800)
             est_time = s1 + g3 + ((rem_dist / 100.0) * avg_mid_per_100m)
             if meet == "4": est_time += 2.0
-            h["time_src"] = "신마구간환산(+1.3초)" if is_rookie else "구간환산"
+            h["time_src"] = "제주신마구간환산(+1.5초)" if (is_rookie and meet == "2") else ("신마구간환산(+1.3초)" if is_rookie else "구간환산")
+
+        est_time += trial_bonus_sec
 
         est_time += trial_bonus_sec
         if rc_dist in (1700, 1800): est_time += 0.4
