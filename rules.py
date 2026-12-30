@@ -53,8 +53,15 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
 
         trial_bonus_sec = 0.0
         if is_rookie:
-            if s1 <= 14.5: s1 = 13.8
-            if g1 <= 13.3: trial_bonus_sec -= 0.5
+            if meet == "2":
+                # 제주 경마 신마 전용 보정 (기본 S1F 17.5초, 우수 신마 16.5초)
+                if s1 == 14.2: s1 = 17.5
+                elif s1 <= 17.0: s1 = 16.5
+                if g3 == 38.5: g3 = 44.5
+                if g1 == 13.5: g1 = 15.8
+            else:
+                if s1 <= 14.5: s1 = 13.8
+                if g1 <= 13.3: trial_bonus_sec -= 0.5
             trial_bonus_sec += 1.3
 
         feat = summarize_horse_features(hist)
