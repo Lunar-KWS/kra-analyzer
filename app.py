@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from time_converter import load_cached_baselines, build_converted_records
 from rules import evaluate_race
 import analyzer_core as ac
+from track_visualizer import build_track_svg
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
@@ -143,16 +144,5 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
-                c_left, c_right = st.columns(2)
-                for col_ui, (st_code, st_title) in zip([c_left, c_right], [("3c", "① 3코너 진입 지점"), ("200m", "② 결승선 200m 전")]):
-                    with col_ui:
-                        grid, _, _ = ac.build_formation_grid(race_horses[sh_name], meet=MEET, stage=st_code)
-                        if MEET == "2":
-                            st.caption(f"◀ 추입 [ 제주(시계방향) {st_title} ➔ ] 선행 ▶")
-                            cols = ["추입권", "중후미", "중위권", "선입권", "선두/선행"]
-                        else:
-                            st.caption(f"◀ 선행 [ 반시계방향 {st_title} ◀ ] 추입 ▶")
-                            cols = ["선두/선행", "선입권", "중위권", "중후미", "추입권"]
-                        st.dataframe(pd.DataFrame(grid, columns=cols), use_container_width=True, hide_index=True)
-
-
+                st.caption("🏇 경주 구간별 전개 예상도 (상단: 3F 진입 지점 / 하단: G1F ➔ Goal 결승선 200m 전)")
+                st.markdown(build_track_svg(race_horses[sh_name], meet=MEET), unsafe_allow_html=True)
