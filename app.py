@@ -150,4 +150,5 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 else:
                     st.caption("◀ 선행(앞선) ──── [ 반시계방향 초반 전개 예상도 (◀ 진행방향) ] ──── 추입(후미) ▶")
                     cols = ["선두/선행", "선입권", "중위권", "중후미", "추입권"]
-                st.dataframe(df_grid, use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(grid, columns=cols), use_container_width=True, hide_index=True)
+
