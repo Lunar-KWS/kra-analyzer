@@ -153,6 +153,6 @@ def build_track_svg(horses, meet="1"):
       <line x1="{goal_x}" y1="222" x2="{goal_x}" y2="338" stroke="#E00000" stroke-width="3" stroke-dasharray="5,5"/>
       {''.join(items)}
     </svg>'''
-    b64 = base64.b64encode(svg.encode("utf-8")).decode("utf-8")
-    return f'<img src="data:image/svg+xml;base64,{b64}" style="width:100%;height:auto;border:1px solid #e0e0e0;border-radius:10px;display:block;"/>'
+    return svg
+
 
