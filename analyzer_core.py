@@ -51,17 +51,140 @@ def get_top5_people_2m(hist_df: pd.DataFrame, rc_date_str: str, col_name: str, l
     if stats.empty: return []
     stats["place_rate"] = (stats["places"] / stats["rides"] * 100.0).round(1)
     top5 = stats.sort_values(by=["place_rate", "places"], ascending=[False, False]).head(5)
-    print(f"🏆 최근 2개월 연승률 TOP 5 {label}: " + ", ".join([f"{r[col_name]}({r['place_rate']}%)" for _, r in top5.iterrows()]))
     return top5[col_name].tolist()
 
-def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1")
+def get_combo_pairs(hist_df: pd.DataFrame, rc_date_str: str) -> set:
+    if hist_df.empty or "trName" not in hist_df.columns or "jkName" not in hist_df.columns: return set()
+    dt_2m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=60)).strftime("%Y%m%d")
+    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_2m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
+    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
+    sub = sub[sub["ord_num"] < 90]
+    sub["is_place"] = (sub["ord_num"] <= 3).astype(int)
+    st_df = sub.groupby(["trName", "jkName"]).agg(cnt=("ord_num", "count"), plc=("is_place", "sum")).reset_index()
+    st_df = st_df[(st_df["cnt"] >= 3) & ((st_df["plc"] / st_df["cnt"]) >= 0.45)]
+    return set(zip(st_df["trName"], st_df["jkName"]))
+
+def get_high_div_jockeys(hist_df: pd.DataFrame, rc_date_str: str) -> set:
+    if hist_df.empty or "plcOdds" not in hist_df.columns: return set()
+    dt_3m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=90)).strftime("%Y%m%d")
+    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_3m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
+    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
+    sub["plc_odds"] = pd.to_numeric(sub["plcOdds"], errors="coerce").fillna(0.0)
+    upset_hits = sub[(sub["ord_num"] <= 3) & (sub["plc_odds"] >= 3.0)]
+    if upset_hits.empty: return set()
+    vc = upset_hits["jkName"].value_counts()
+    return set(vc[vc >= 2].index.tolist())
+
+def load_1y_history(meet: str, meet_name: str) -> list:
+    cache_dir = os.path.abspath("cache")
+    os.makedirs(cache_dir, exist_ok=True)
+    cache_path = os.path.join(cache_dir, f"hist_1y_{meet_name}.pkl")
+    now_dt = datetime.now()
+    cutoff_1y = (now_dt - timedelta(days=365)).strftime("%Y%m%d")
+
+    cached_rows, latest_cached_date = [], ""
+    if os.path.exists(cache_path):
+        try:
+            df_c = pd.read_pickle(cache_path)
+            if not df_c.empty:
+                cached_rows = [x for x in df_c.to_dict("records") if str(x.get("rcDate", "")) >= cutoff_1y]
+                if cached_rows:
+                    latest_cached_date = max(str(x.get("rcDate", "")) for x in cached_rows)
+        except Exception:
+            cached_rows = []
+
+    start_dt = datetime.strptime(latest_cached_date, "%Y%m%d") if latest_cached_date else (now_dt - timedelta(days=365))
+    days_gap = max(0, (now_dt - start_dt).days)
+    new_rows = []
+    for i in range(days_gap + 1):
+        d = start_dt + timedelta(days=i)
+        if d.weekday() in (4, 5, 6):
+            rows = fetch("/B551015/API214_1/RaceDetailResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={d.strftime('%Y%m%d')}")
+            if rows: new_rows.extend(rows)
+
+    merged = {}
+    for x in (cached_rows + new_rows):
+        d_s = str(x.get("rcDate", ""))
+        if d_s >= cutoff_1y:
+            merged[(d_s, parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = x
+
+    final_list = list(merged.values())
+    if final_list:
+        pd.DataFrame(final_list).to_pickle(cache_path)
+    return final_list
+
+def build_formation_grid(horses, meet="1"):
+    ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
+    top3_nos = {h["no"] for h in ranked[:3]}
+    dark_nos = {h["no"] for h in ranked[3:] if h.get("upset_score", 0) >= 15}
+
+    def get_s1(h):
+        v = h.get("adj_s1f", 0.0)
+        return v if v > 0 else (17.2 if meet == "2" else (13.9 if h.get("is_front") else 14.8))
+
+    s1_sorted = sorted(horses, key=lambda x: (get_s1(x), x["no"]))
+    n = len(s1_sorted)
+    is_jeju = (str(meet) == "2")
+
+    col_assign = {}
+    for idx, h in enumerate(s1_sorted):
+        if idx == 0 and h.get("is_front"): rank_col = 4
+        elif idx < max(2, n * 0.35): rank_col = 3
+        elif idx < max(4, n * 0.70): rank_col = 2
+        elif idx < n - 1: rank_col = 1
+        else: rank_col = 0
+        col_assign[h["no"]] = rank_col if is_jeju else (4 - rank_col)
+
+    grid = [["" for _ in range(5)] for _ in range(4)]
+    col_order = range(4, -1, -1) if is_jeju else range(5)
+
+    for h in sorted(horses, key=lambda x: -x["no"]):
+        no = h["no"]
+        c = col_assign[no]
+        pref_rows = [3, 2, 1, 0] if no <= 3 else ([2, 1, 3, 0] if no <= 6 else ([1, 0, 2, 3] if no <= 9 else [0, 1, 2, 3]))
+        placed = False
+        for r in pref_rows:
+            if grid[r][c] == "":
+                grid[r][c] = no
+                placed = True
+                break
+        if not placed:
+            for r in pref_rows:
+                for cc in col_order:
+                    if grid[r][cc] == "":
+                        grid[r][cc] = no
+                        placed = True
+                        break
+                if placed: break
+    return grid, top3_nos, dark_nos
+
+def write_formation_to_excel(ws, horses, meet="1"):
+    grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet)
+    start_r = ws.max_row + 3
+    title = "◀ 추입(후미)     [ 제주(시계방향) 경주 초반 전개 예상도 (진행방향 ➔) ]     선행(앞선) ▶" if str(meet) == "2" else "◀ 선행(앞선)     [ 반시계방향 경주 초반 전개 예상도 (◀ 진행방향) ]     추입(후미) ▶"
+    ws.cell(row=start_r, column=2, value=title).font = Font(bold=True)
+
+    fill_top = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+    fill_dark = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+    fill_bg = PatternFill(start_color="F9F9F9", end_color="F9F9F9", fill_type="solid")
+
+    for r_idx, row_vals in enumerate(grid):
+        for c_idx, val in enumerate(row_vals):
+            cell = ws.cell(row=start_r + 1 + r_idx, column=2 + c_idx)
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            if val != "":
+                cell.value = int(val)
+                cell.font = Font(bold=True, size=11)
+                if val in top3_nos: cell.fill = fill_top
+                elif val in dark_nos: cell.fill = fill_dark
+                else: cell.fill = fill_bg
+
+def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
     ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
     res_list = []
     for idx, h in enumerate(ranked, start=1):
-        hist = h["hist"]
-        feat = h.get("feat", {})
-        u_sc = h.get("upset_score", 0)
-        u_rsn = h.get("upset_reason", "-")
+        hist, feat = h["hist"], h.get("feat", {})
+        u_sc, u_rsn = h.get("upset_score", 0), h.get("upset_reason", "-")
         if idx <= 3:
             dh_label = f"주력({u_rsn})" if u_sc >= 20 else "주력(상위권)"
         elif u_sc >= 25:
@@ -91,6 +214,22 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1")
         })
         res_list.append(row_dict)
 
+df_r = pd.DataFrame(res_list)
+sh_name = f"{rc_no}경주({target_dist}m)"
+df_r.to_excel(writer, sheet_name=sh_name, index=False)
+ws = writer.sheets[sh_name]
+fill_top = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+fill_dark = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+last_col = ws.max_column
+for r_i in range(2, ws.max_row + 1):
+dh_val = str(ws.cell(row=r_i, column=last_col).value or "")
+if r_i <= 4:
+for c in ws[r_i]: c.fill = fill_top
+elif "🔥강력복병" in dh_val or "⚡주의복병" in dh_val:
+for c in ws[r_i]: c.fill = fill_dark
+for col in ws.columns:
+ws.column_dimensions[col[0].column_letter].width = min(max((len(str(c.value or "")) * 1.5 for c in col), default=10) + 3, 70)
+write_formation_to_excel(ws, horses, meet=meet)
     df_r = pd.DataFrame(res_list)
     sh_name = f"{rc_no}경주({target_dist}m)"
     df_r.to_excel(writer, sheet_name=sh_name, index=False)
@@ -107,151 +246,3 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1")
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max((len(str(c.value or "")) * 1.5 for c in col), default=10) + 3, 70)
     write_formation_to_excel(ws, horses, meet=meet)
-
-def get_combo_pairs(hist_df: pd.DataFrame, rc_date_str: str) -> set:
-    if hist_df.empty or "trName" not in hist_df.columns or "jkName" not in hist_df.columns: return set()
-    dt_2m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=60)).strftime("%Y%m%d")
-    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_2m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
-    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
-    sub = sub[sub["ord_num"] < 90]
-    sub["is_place"] = (sub["ord_num"] <= 3).astype(int)
-    st = sub.groupby(["trName", "jkName"]).agg(cnt=("ord_num", "count"), plc=("is_place", "sum")).reset_index()
-    st = st[(st["cnt"] >= 3) & ((st["plc"] / st["cnt"]) >= 0.45)]
-    return set(zip(st["trName"], st["jkName"]))
-
-def get_high_div_jockeys(hist_df: pd.DataFrame, rc_date_str: str) -> set:
-    if hist_df.empty or "plcOdds" not in hist_df.columns: return set()
-    dt_3m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=90)).strftime("%Y%m%d")
-    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_3m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
-    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
-    sub["plc_odds"] = pd.to_numeric(sub["plcOdds"], errors="coerce").fillna(0.0)
-    upset_hits = sub[(sub["ord_num"] <= 3) & (sub["plc_odds"] >= 3.0)]
-    if upset_hits.empty: return set()
-    vc = upset_hits["jkName"].value_counts()
-    return set(vc[vc >= 2].index.tolist())
-
-def load_1y_history(meet: str, meet_name: str) -> list:
-    cache_dir = os.path.abspath("cache")
-    os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"hist_1y_{meet_name}.pkl")
-
-    now_dt = datetime.now()
-    cutoff_1y = (now_dt - timedelta(days=365)).strftime("%Y%m%d")
-
-    cached_rows = []
-    latest_cached_date = ""
-    if os.path.exists(cache_path):
-        try:
-            df_c = pd.read_pickle(cache_path)
-            if not df_c.empty:
-                cached_rows = [x for x in df_c.to_dict("records") if str(x.get("rcDate", "")) >= cutoff_1y]
-                if cached_rows:
-                    latest_cached_date = max(str(x.get("rcDate", "")) for x in cached_rows)
-        except Exception:
-            cached_rows = []
-
-    # 마지막 캐시 날짜 이후 ~ 오늘까지의 금/토/일 날짜만 추가 조회
-    start_dt = datetime.strptime(latest_cached_date, "%Y%m%d") if latest_cached_date else (now_dt - timedelta(days=365))
-    days_gap = max(0, (now_dt - start_dt).days)
-    if days_gap > 30:
-        print(f"📥 [{meet_name}] 최근 1년(365일) 전체 성적 DB 수집 중... (최초 1회 약 20초 소요)")
-
-    new_rows = []
-    for i in range(days_gap + 1):
-        d = start_dt + timedelta(days=i)
-        if d.weekday() in (4, 5, 6):
-            d_str = d.strftime("%Y%m%d")
-            rows = fetch("/B551015/API214_1/RaceDetailResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={d_str}")
-            if rows:
-                new_rows.extend(rows)
-
-    merged = {}
-    for x in (cached_rows + new_rows):
-        d_s = str(x.get("rcDate", ""))
-        if d_s >= cutoff_1y:
-            key = (d_s, parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())
-            merged[key] = x
-
-    final_list = list(merged.values())
-    if final_list:
-        pd.DataFrame(final_list).to_pickle(cache_path)
-        print(f"📦 [{meet_name}] 실행일 기준 최근 1년(365일) 데이터 로드 완료! (총 {len(final_list):,}건)")
-    return final_list
-
-def build_formation_grid(horses, meet="1"):
-    ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
-    top3_nos = {h["no"] for h in ranked[:3]}
-    dark_nos = {h["no"] for h in ranked[3:] if h.get("upset_score", 0) >= 15}
-
-    def get_s1(h):
-        v = h.get("adj_s1f", 0.0)
-        return v if v > 0 else (17.2 if meet == "2" else (13.9 if h.get("is_front") else 14.8))
-
-    s1_sorted = sorted(horses, key=lambda x: (get_s1(x), x["no"]))
-    n = len(s1_sorted)
-    is_jeju = (str(meet) == "2")  # 제주는 시계방향(우측 진행), 서울/부경/영천은 반시계방향(좌측 진행)
-
-    col_assign = {}
-    for idx, h in enumerate(s1_sorted):
-        if idx == 0 and h.get("is_front"):
-            rank_col = 4
-        elif idx < max(2, n * 0.35):
-            rank_col = 3
-        elif idx < max(4, n * 0.70):
-            rank_col = 2
-        elif idx < n - 1:
-            rank_col = 1
-        else:
-            rank_col = 0
-        # 제주는 우측(4)이 선두, 서울/부경/영천은 좌측(0)이 선두
-        col_assign[h["no"]] = rank_col if is_jeju else (4 - rank_col)
-
-    grid = [["" for _ in range(5)] for _ in range(4)]
-    col_order = range(4, -1, -1) if is_jeju else range(5)
-
-    for h in sorted(horses, key=lambda x: -x["no"]):
-        no = h["no"]
-        c = col_assign[no]
-        # 하단(3행) = 내측 펜스(1~3번 게이트), 상단(0행) = 외곽 게이트
-        pref_rows = [3, 2, 1, 0] if no <= 3 else ([2, 1, 3, 0] if no <= 6 else ([1, 0, 2, 3] if no <= 9 else [0, 1, 2, 3]))
-        placed = False
-        for r in pref_rows:
-            if grid[r][c] == "":
-                grid[r][c] = no
-                placed = True
-                break
-        if not placed:
-            for r in pref_rows:
-                for cc in col_order:
-                    if grid[r][cc] == "":
-                        grid[r][cc] = no
-                        placed = True
-                        break
-                if placed: break
-    return grid, top3_nos, dark_nos
-
-def write_formation_to_excel(ws, horses, meet="1"):
-    grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet)
-    start_r = ws.max_row + 3
-    if str(meet) == "2":
-        title = "◀ 추입(후미)     [ 제주(시계방향) 경주 초반 전개 예상도 (진행방향 ➔) ]     선행(앞선) ▶"
-    else:
-        title = "◀ 선행(앞선)     [ 반시계방향 경주 초반 전개 예상도 (◀ 진행방향) ]     추입(후미) ▶"
-
-    ws.cell(row=start_r, column=2, value=title).font = Font(bold=True)
-
-    fill_top = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
-    fill_dark = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
-    fill_bg = PatternFill(start_color="F9F9F9", end_color="F9F9F9", fill_type="solid")
-
-    for r_idx, row_vals in enumerate(grid):
-        for c_idx, val in enumerate(row_vals):
-            cell = ws.cell(row=start_r + 1 + r_idx, column=2 + c_idx)
-            cell.alignment = Alignment(horizontal="center", vertical="center")
-            if val != "":
-                cell.value = int(val)
-                cell.font = Font(bold=True, size=11)
-                if val in top3_nos: cell.fill = fill_top
-                elif val in dark_nos: cell.fill = fill_dark
-                else: cell.fill = fill_bg
-
