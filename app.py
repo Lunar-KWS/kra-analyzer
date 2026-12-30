@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from time_converter import load_cached_baselines, build_converted_records
 from rules import evaluate_race
 import analyzer_core as ac
-from track_visualizer import build_track_svg
+from track_visualizer import build_track_png
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
@@ -145,7 +145,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
                 st.caption("🏇 경주 구간별 전개 예상도 (상단: 3F 진입 지점 / 하단: G1F ➔ Goal 결승선 200m 전)")
-                st.image(build_track_svg(race_horses[sh_name], meet=MEET), use_container_width=True)
+                st.image(build_track_png(race_horses[sh_name], meet=MEET), use_container_width=True)
 
 
 
