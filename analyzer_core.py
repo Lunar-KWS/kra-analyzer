@@ -11,7 +11,7 @@ except Exception:
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
 def fetch(path, q):
-        r = requests.get(f"https://data.go.kr{path}?serviceKey={SERVICE_KEY}&{q}&_type=json", headers=HEADERS)
+    r = requests.get(f"https://data.go.kr{path}?serviceKey={SERVICE_KEY}&{q}&_type=json", headers=HEADERS)
     if r.status_code == 200:
         try:
             it = r.json()['response']['body']['items']
