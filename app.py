@@ -143,12 +143,16 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
-                grid, top3_nos, dark_nos = ac.build_formation_grid(race_horses[sh_name], meet=MEET)
-                if MEET == "2":
-                    st.caption("◀ 추입(후미) ──── [ 제주(시계방향) 초반 전개 예상도 (진행방향 ➔) ] ──── 선행(앞선) ▶")
-                    cols = ["추입권", "중후미", "중위권", "선입권", "선두/선행"]
-                else:
-                    st.caption("◀ 선행(앞선) ──── [ 반시계방향 초반 전개 예상도 (◀ 진행방향) ] ──── 추입(후미) ▶")
-                    cols = ["선두/선행", "선입권", "중위권", "중후미", "추입권"]
-                st.dataframe(pd.DataFrame(grid, columns=cols), use_container_width=True, hide_index=True)
+                c_left, c_right = st.columns(2)
+                for col_ui, (st_code, st_title) in zip([c_left, c_right], [("3c", "① 3코너 진입 지점"), ("200m", "② 결승선 200m 전")]):
+                    with col_ui:
+                        grid, _, _ = ac.build_formation_grid(race_horses[sh_name], meet=MEET, stage=st_code)
+                        if MEET == "2":
+                            st.caption(f"◀ 추입 [ 제주(시계방향) {st_title} ➔ ] 선행 ▶")
+                            cols = ["추입권", "중후미", "중위권", "선입권", "선두/선행"]
+                        else:
+                            st.caption(f"◀ 선행 [ 반시계방향 {st_title} ◀ ] 추입 ▶")
+                            cols = ["선두/선행", "선입권", "중위권", "중후미", "추입권"]
+                        st.dataframe(pd.DataFrame(grid, columns=cols), use_container_width=True, hide_index=True)
+
 
