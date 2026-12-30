@@ -1,11 +1,12 @@
-import io, os, pandas as pd
+import io, pandas as pd
 import streamlit as st
 from datetime import datetime, timedelta
 from time_converter import load_cached_baselines, build_converted_records
 from rules import evaluate_race
 from analyzer_core import (
     fetch, parse_wg_num, parse_int_safe, is_scratched,
-    get_top5_people_2m, get_combo_pairs, get_high_div_jockeys, load_1y_history
+    get_top5_people_2m, get_combo_pairs, get_high_div_jockeys,
+    load_1y_history, build_formation_grid
 )
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
@@ -88,6 +89,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         g3_max, g1_max = (62.0, 23.0) if MEET == "2" else (46.0, 18.0)
 
         race_tables = {}
+        race_horses = {}
         excel_buf = io.BytesIO()
         writer = pd.ExcelWriter(excel_buf, engine="openpyxl")
 
@@ -137,6 +139,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             df_race = pd.DataFrame(rows)
             sh_name = f"{rc_no}경주({target_dist}m)"
             race_tables[sh_name] = df_race
+            race_horses[sh_name] = horses
             df_race.to_excel(writer, sheet_name=sh_name, index=False)
 
         writer.close()
@@ -147,8 +150,11 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
-                from analyzer_core import build_formation_grid
-                grid, top3_nos, dark_nos = build_formation_grid(horses)
-                st.caption("◀ 추입(후미) ──── [ 경주 초반 전개 예상도 (진행방향 ➔) ] ──── 선행(앞선) ▶")
-                df_grid = pd.DataFrame(grid, columns=["추입권", "중후미", "중위권", "선입권", "선두/선행"])
+                grid, top3_nos, dark_nos = build_formation_grid(race_horses[sh_name], meet=MEET)
+                if MEET == "2":
+                    st.caption("◀ 추입(후미) ──── [ 제주(시계방향) 초반 전개 예상도 (진행방향 ➔) ] ──── 선행(앞선) ▶")
+                    cols = ["추입권", "중후미", "중위권", "선입권", "선두/선행"]
+                else:
+                    st.caption("◀ 선행(앞선) ──── [ 반시계방향 초반 전개 예상도 (◀ 진행방향) ] ──── 추입(후미) ▶")
+                    cols = ["선두/선행", "선입권", "중위권", "중후미", "추입권"]
                 st.dataframe(df_grid, use_container_width=True, hide_index=True)
