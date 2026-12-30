@@ -178,39 +178,41 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         print(f"📦 [{meet_name}] 실행일 기준 최근 1년(365일) 데이터 로드 완료! (총 {len(final_list):,}건)")
     return final_list
 
-def build_formation_grid(horses):
+def build_formation_grid(horses, meet="1"):
     ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
     top3_nos = {h["no"] for h in ranked[:3]}
     dark_nos = {h["no"] for h in ranked[3:] if h.get("upset_score", 0) >= 15}
 
-    # S1F 빠른 순 정렬 (값이 없으면 14.5초 기본 처리)
     def get_s1(h):
         v = h.get("adj_s1f", 0.0)
-        return v if v > 0 else (13.9 if h.get("is_front") else 14.8)
+        return v if v > 0 else (17.2 if meet == "2" else (13.9 if h.get("is_front") else 14.8))
 
     s1_sorted = sorted(horses, key=lambda x: (get_s1(x), x["no"]))
     n = len(s1_sorted)
+    is_jeju = (str(meet) == "2")  # 제주는 시계방향(우측 진행), 서울/부경/영천은 반시계방향(좌측 진행)
+
     col_assign = {}
     for idx, h in enumerate(s1_sorted):
-        # 5열(추입=0, 중후미=1, 중위=2, 선입=3, 선두=4)로 분배 (오른쪽이 앞선)
         if idx == 0 and h.get("is_front"):
-            c = 4
+            rank_col = 4
         elif idx < max(2, n * 0.35):
-            c = 3
+            rank_col = 3
         elif idx < max(4, n * 0.70):
-            c = 2
+            rank_col = 2
         elif idx < n - 1:
-            c = 1
+            rank_col = 1
         else:
-            c = 0
-        col_assign[h["no"]] = c
+            rank_col = 0
+        # 제주는 우측(4)이 선두, 서울/부경/영천은 좌측(0)이 선두
+        col_assign[h["no"]] = rank_col if is_jeju else (4 - rank_col)
 
-    # 4행(상단=외곽번호, 하단=안쪽번호) x 5열 그리드 생성
     grid = [["" for _ in range(5)] for _ in range(4)]
+    col_order = range(4, -1, -1) if is_jeju else range(5)
+
     for h in sorted(horses, key=lambda x: -x["no"]):
         no = h["no"]
         c = col_assign[no]
-        # 안쪽 번호(1~3)는 아래(3행), 중간(4~7)은 1~2행, 외곽(8+)은 위(0행) 우선 배치
+        # 하단(3행) = 내측 펜스(1~3번 게이트), 상단(0행) = 외곽 게이트
         pref_rows = [3, 2, 1, 0] if no <= 3 else ([2, 1, 3, 0] if no <= 6 else ([1, 0, 2, 3] if no <= 9 else [0, 1, 2, 3]))
         placed = False
         for r in pref_rows:
@@ -220,7 +222,7 @@ def build_formation_grid(horses):
                 break
         if not placed:
             for r in pref_rows:
-                for cc in range(4, -1, -1):
+                for cc in col_order:
                     if grid[r][cc] == "":
                         grid[r][cc] = no
                         placed = True
@@ -228,10 +230,15 @@ def build_formation_grid(horses):
                 if placed: break
     return grid, top3_nos, dark_nos
 
-def write_formation_to_excel(ws, horses):
-    grid, top3_nos, dark_nos = build_formation_grid(horses)
+def write_formation_to_excel(ws, horses, meet="1"):
+    grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet)
     start_r = ws.max_row + 3
-    ws.cell(row=start_r, column=2, value="◀ 추입(후미)          [ 경주 초반 전개 예상도 (진행방향 ➔) ]          선행(앞선) ▶").font = Font(bold=True)
+    if str(meet) == "2":
+        title = "◀ 추입(후미)     [ 제주(시계방향) 경주 초반 전개 예상도 (진행방향 ➔) ]     선행(앞선) ▶"
+    else:
+        title = "◀ 선행(앞선)     [ 반시계방향 경주 초반 전개 예상도 (◀ 진행방향) ]     추입(후미) ▶"
+
+    ws.cell(row=start_r, column=2, value=title).font = Font(bold=True)
 
     fill_top = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
     fill_dark = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
@@ -247,4 +254,4 @@ def write_formation_to_excel(ws, horses):
                 if val in top3_nos: cell.fill = fill_top
                 elif val in dark_nos: cell.fill = fill_dark
                 else: cell.fill = fill_bg
-                    
+
