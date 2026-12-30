@@ -1,4 +1,7 @@
 import base64
+import io
+from PIL import Image, ImageDraw, ImageFont
+
 from openpyxl.styles import PatternFill, Alignment, Font, Border, Side
 
 def _place_horses_on_band(horses, meet, stage, is_top_band):
@@ -106,55 +109,58 @@ def draw_track_diagram_excel(ws, horses, meet="1"):
                 elif val in dark_nos: cell.fill = f_dark
         ws.cell(row=bot_start + ri, column=goal_col).border = Border(right=goal_b)
 
-def build_track_svg(horses, meet="1"):
+def build_track_png(horses, meet="1"):
     is_jeju = (str(meet) == "2")
     top_grid, top3_nos, dark_nos = _place_horses_on_band(horses, meet, "3c", True)
     bot_grid, _, _ = _place_horses_on_band(horses, meet, "200m", False)
 
-    def badge_color(no):
-        if no in top3_nos: return "#FFF2CC", "#D6B656"
-        if no in dark_nos: return "#D9E1F2", "#6C8EBF"
-        return "#F5F5F5", "#CCCCCC"
+    # 고해상도(2배 스케일 1360x700) PNG 이미지 생성 -> 모바일에서 확대해도 깨지지 않음
+    S = 2
+    img = Image.new("RGB", (680 * S, 350 * S), "#FFFFFF")
+    draw = ImageDraw.Draw(img)
+    font_b = ImageFont.load_default(size=14 * S)
+    font_s = ImageFont.load_default(size=12 * S)
 
-    items = []
-    # 상단 3코너 마번 배치 (코너 진입부 방향으로 이동)
+    # 중앙 연두색 타원 트랙
+    draw.rounded_rectangle([30 * S, 118 * S, 650 * S, 222 * S], radius=52 * S, fill="#C6E0B4", outline="#548235", width=3 * S)
+
+    # 회전 방향 화살표 및 구간 텍스트
+    if is_jeju:
+        lbl_3c, lbl_g1f, goal_x = 515, 365, 115
+        draw.line([(160 * S, 155 * S), (510 * S, 155 * S), (510 * S, 195 * S), (185 * S, 195 * S)], fill="#111111", width=3 * S)
+        draw.polygon([(185 * S, 188 * S), (168 * S, 195 * S), (185 * S, 202 * S)], fill="#111111")
+    else:
+        lbl_3c, lbl_g1f, goal_x = 135, 290, 565
+        draw.line([(520 * S, 155 * S), (170 * S, 155 * S), (170 * S, 195 * S), (495 * S, 195 * S)], fill="#111111", width=3 * S)
+        draw.polygon([(495 * S, 188 * S), (512 * S, 195 * S), (495 * S, 202 * S)], fill="#111111")
+
+    draw.text((lbl_3c * S, 124 * S), "3C", fill="#E00000", font=font_b)
+    draw.text((lbl_g1f * S, 200 * S), "G1F (-200m)", fill="#E00000", font=font_b)
+    draw.text(((goal_x - 16) * S, 200 * S), "Goal", fill="#E00000", font=font_b)
+
+    # 결승선 빨간 점선
+    for y in range(224 * S, 338 * S, 12 * S):
+        draw.line([(goal_x * S, y), (goal_x * S, y + 6 * S)], fill="#E00000", width=3 * S)
+
+    def draw_badge(x, y, val):
+        bg, bd = ("#FFF2CC", "#D6B656") if val in top3_nos else (("#D9E1F2", "#6C8EBF") if val in dark_nos else ("#F5F5F5", "#BBBBBB"))
+        draw.rounded_rectangle([x * S, y * S, (x + 36) * S, (y + 21) * S], radius=4 * S, fill=bg, outline=bd, width=2 * S)
+        txt = str(val)
+        tx = (x + (13 if len(txt) == 1 else 9)) * S
+        draw.text((tx, (y + 3) * S), txt, fill="#111111", font=font_s)
+
     top_start_x = 300 if is_jeju else 130
     for ri in range(4):
         for ci in range(5):
-            val = top_grid[ri][ci]
-            if val != "":
-                bg, bd = badge_color(val)
-                x, y = top_start_x + ci * 50, 16 + ri * 24
-                items.append(f'<rect x="{x}" y="{y}" width="34" height="20" rx="4" fill="{bg}" stroke="{bd}"/><text x="{x+17}" y="{y+14}" font-size="12" font-weight="bold" text-anchor="middle" fill="#111">{val}</text>')
+            if top_grid[ri][ci] != "":
+                draw_badge(top_start_x + ci * 50, 16 + ri * 24, top_grid[ri][ci])
 
-    # 하단 G1F(결승선 200m 전) 마번 배치 (Goal 점선과 충분히 이격)
     bot_start_x = 260 if is_jeju else 185
     for ri in range(4):
         for ci in range(5):
-            val = bot_grid[ri][ci]
-            if val != "":
-                bg, bd = badge_color(val)
-                x, y = bot_start_x + ci * 50, 234 + ri * 24
-                items.append(f'<rect x="{x}" y="{y}" width="34" height="20" rx="4" fill="{bg}" stroke="{bd}"/><text x="{x+17}" y="{y+14}" font-size="12" font-weight="bold" text-anchor="middle" fill="#111">{val}</text>')
+            if bot_grid[ri][ci] != "":
+                draw_badge(bot_start_x + ci * 50, 234 + ri * 24, bot_grid[ri][ci])
 
-    if is_jeju:
-        lbl_3c, lbl_g1f, goal_x = 515, 365, 115
-        arrow = '<path d="M 160 155 L 490 155 Q 535 155 535 175 Q 535 195 490 195 L 185 195" fill="none" stroke="#111" stroke-width="3"/><polygon points="185,189 170,195 185,201" fill="#111"/>'
-    else:
-        lbl_3c, lbl_g1f, goal_x = 135, 290, 565
-        arrow = '<path d="M 520 155 L 190 155 Q 145 155 145 175 Q 145 195 190 195 L 495 195" fill="none" stroke="#111" stroke-width="3"/><polygon points="495,189 510,195 495,201" fill="#111"/>'
-
-    ns = "http://www." + "w3.org/2000/svg"
-    svg = f'''<svg width="680" height="350" viewBox="0 0 680 350" xmlns="{ns}" style="background:#ffffff;">
-      <rect x="30" y="118" width="620" height="104" rx="52" fill="#C6E0B4" stroke="#548235" stroke-width="2.5"/>
-      {arrow}
-      <text x="{lbl_3c}" y="138" font-size="15" font-weight="bold" fill="#E00000">3코너</text>
-      <text x="{lbl_g1f}" y="214" font-size="15" font-weight="bold" fill="#E00000">G1F (전방200m)</text>
-      <text x="{goal_x}" y="214" font-size="15" font-weight="bold" fill="#E00000" text-anchor="middle">Goal</text>
-      <line x1="{goal_x}" y1="222" x2="{goal_x}" y2="338" stroke="#E00000" stroke-width="3" stroke-dasharray="5,5"/>
-      {''.join(items)}
-    </svg>'''
-    return svg
-
-
-
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
