@@ -1,6 +1,6 @@
 import os, re, requests, pandas as pd
 from datetime import datetime, timedelta
-from openpyxl.styles import PatternFill
+from openpyxl.styles import PatternFill, Alignment, Font
 
 try:
     import streamlit as st
@@ -106,7 +106,7 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date):
             for c in ws[r_i]: c.fill = fill_dark
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max((len(str(c.value or "")) * 1.5 for c in col), default=10) + 3, 70)
-
+    write_formation_to_excel(ws, horses)
 
 def get_combo_pairs(hist_df: pd.DataFrame, rc_date_str: str) -> set:
     if hist_df.empty or "trName" not in hist_df.columns or "jkName" not in hist_df.columns: return set()
@@ -177,3 +177,74 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         pd.DataFrame(final_list).to_pickle(cache_path)
         print(f"📦 [{meet_name}] 실행일 기준 최근 1년(365일) 데이터 로드 완료! (총 {len(final_list):,}건)")
     return final_list
+
+def build_formation_grid(horses):
+    ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
+    top3_nos = {h["no"] for h in ranked[:3]}
+    dark_nos = {h["no"] for h in ranked[3:] if h.get("upset_score", 0) >= 15}
+
+    # S1F 빠른 순 정렬 (값이 없으면 14.5초 기본 처리)
+    def get_s1(h):
+        v = h.get("adj_s1f", 0.0)
+        return v if v > 0 else (13.9 if h.get("is_front") else 14.8)
+
+    s1_sorted = sorted(horses, key=lambda x: (get_s1(x), x["no"]))
+    n = len(s1_sorted)
+    col_assign = {}
+    for idx, h in enumerate(s1_sorted):
+        # 5열(추입=0, 중후미=1, 중위=2, 선입=3, 선두=4)로 분배 (오른쪽이 앞선)
+        if idx == 0 and h.get("is_front"):
+            c = 4
+        elif idx < max(2, n * 0.35):
+            c = 3
+        elif idx < max(4, n * 0.70):
+            c = 2
+        elif idx < n - 1:
+            c = 1
+        else:
+            c = 0
+        col_assign[h["no"]] = c
+
+    # 4행(상단=외곽번호, 하단=안쪽번호) x 5열 그리드 생성
+    grid = [["" for _ in range(5)] for _ in range(4)]
+    for h in sorted(horses, key=lambda x: -x["no"]):
+        no = h["no"]
+        c = col_assign[no]
+        # 안쪽 번호(1~3)는 아래(3행), 중간(4~7)은 1~2행, 외곽(8+)은 위(0행) 우선 배치
+        pref_rows = [3, 2, 1, 0] if no <= 3 else ([2, 1, 3, 0] if no <= 6 else ([1, 0, 2, 3] if no <= 9 else [0, 1, 2, 3]))
+        placed = False
+        for r in pref_rows:
+            if grid[r][c] == "":
+                grid[r][c] = no
+                placed = True
+                break
+        if not placed:
+            for r in pref_rows:
+                for cc in range(4, -1, -1):
+                    if grid[r][cc] == "":
+                        grid[r][cc] = no
+                        placed = True
+                        break
+                if placed: break
+    return grid, top3_nos, dark_nos
+
+def write_formation_to_excel(ws, horses):
+    grid, top3_nos, dark_nos = build_formation_grid(horses)
+    start_r = ws.max_row + 3
+    ws.cell(row=start_r, column=2, value="◀ 추입(후미)          [ 경주 초반 전개 예상도 (진행방향 ➔) ]          선행(앞선) ▶").font = Font(bold=True)
+
+    fill_top = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+    fill_dark = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+    fill_bg = PatternFill(start_color="F9F9F9", end_color="F9F9F9", fill_type="solid")
+
+    for r_idx, row_vals in enumerate(grid):
+        for c_idx, val in enumerate(row_vals):
+            cell = ws.cell(row=start_r + 1 + r_idx, column=2 + c_idx)
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            if val != "":
+                cell.value = int(val)
+                cell.font = Font(bold=True, size=11)
+                if val in top3_nos: cell.fill = fill_top
+                elif val in dark_nos: cell.fill = fill_dark
+                else: cell.fill = fill_bg
+                    
