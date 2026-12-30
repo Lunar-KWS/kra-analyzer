@@ -1,6 +1,7 @@
 import os, re, requests, pandas as pd
 from datetime import datetime, timedelta
 from openpyxl.styles import PatternFill, Alignment, Font
+from track_visualizer import draw_track_diagram_excel
 
 try:
     import streamlit as st
@@ -169,15 +170,4 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
             for c in ws[r_i]: c.fill = f_top
         elif "🔥강력복병" in dv or "⚡주의복병" in dv:
             for c in ws[r_i]: c.fill = f_dark
-    for st_code, lbl in [("3c", "① 3코너 진입 지점"), ("200m", "② 결승선 200m 전")]:
-        grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet, stage=st_code)
-        sr = ws.max_row + 2
-        ws.cell(row=sr, column=2, value=f"◀ 추입 [ 제주(시계방향) {lbl} ➔ ] 선행 ▶" if str(meet) == "2" else f"◀ 선행 [ 반시계방향 {lbl} ◀ ] 추입 ▶").font = Font(bold=True)
-        for ri, rv in enumerate(grid):
-            for ci, val in enumerate(rv):
-                cell = ws.cell(row=sr + 1 + ri, column=2 + ci)
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-                if val != "":
-                    cell.value, cell.font = int(val), Font(bold=True, size=11)
-                    if val in top3_nos: cell.fill = f_top
-                    elif val in dark_nos: cell.fill = f_dark
+    draw_track_diagram_excel(ws, horses, meet=meet)
