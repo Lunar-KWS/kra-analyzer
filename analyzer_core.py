@@ -2,7 +2,12 @@ import os, re, requests, pandas as pd
 from datetime import datetime, timedelta
 from openpyxl.styles import PatternFill
 
-SERVICE_KEY = "vjBu8n9O3lT8l7DkLzFiCDZhfPdmLeCiLj%2FvGMXv8TgYbnT1Wa7BKn0DVefCBRbqg5QLR9AQ1LABXGRw0h7DSQ%3D%3D"
+try:
+    import streamlit as st
+    SERVICE_KEY = st.secrets["SERVICE_KEY"]
+except Exception:
+    SERVICE_KEY = os.environ.get("SERVICE_KEY", "")
+
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
 def fetch(path, q):
