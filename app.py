@@ -147,3 +147,8 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
+                from analyzer_core import build_formation_grid
+                grid, top3_nos, dark_nos = build_formation_grid(horses)
+                st.caption("◀ 추입(후미) ──── [ 경주 초반 전개 예상도 (진행방향 ➔) ] ──── 선행(앞선) ▶")
+                df_grid = pd.DataFrame(grid, columns=["추입권", "중후미", "중위권", "선입권", "선두/선행"])
+                st.dataframe(df_grid, use_container_width=True, hide_index=True)
