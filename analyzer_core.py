@@ -54,7 +54,7 @@ def get_top5_people_2m(hist_df: pd.DataFrame, rc_date_str: str, col_name: str, l
     print(f"🏆 최근 2개월 연승률 TOP 5 {label}: " + ", ".join([f"{r[col_name]}({r['place_rate']}%)" for _, r in top5.iterrows()]))
     return top5[col_name].tolist()
 
-def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date):
+def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1")
     ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
     res_list = []
     for idx, h in enumerate(ranked, start=1):
@@ -106,7 +106,7 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date):
             for c in ws[r_i]: c.fill = fill_dark
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max((len(str(c.value or "")) * 1.5 for c in col), default=10) + 3, 70)
-    write_formation_to_excel(ws, horses)
+    write_formation_to_excel(ws, horses, meet=meet)
 
 def get_combo_pairs(hist_df: pd.DataFrame, rc_date_str: str) -> set:
     if hist_df.empty or "trName" not in hist_df.columns or "jkName" not in hist_df.columns: return set()
