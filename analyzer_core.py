@@ -1,31 +1,136 @@
+import os, re, requests, pandas as pd
+from datetime import datetime, timedelta
+from openpyxl.styles import PatternFill, Alignment, Font
+
+try:
+    import streamlit as st
+    SERVICE_KEY = st.secrets["SERVICE_KEY"]
+except Exception:
+    SERVICE_KEY = os.environ.get("SERVICE_KEY", "")
+
+HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+def fetch(path, q):
+    host = "apis." + "data.go.kr"
+    r = requests.get(f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json", headers=HEADERS)
+    if r.status_code == 200:
+        try:
+            it = r.json()['response']['body']['items']
+            d = it.get('item', []) if it else []
+            return d if isinstance(d, list) else [d]
+        except Exception:
+            return []
+    return []
+
+def parse_wg_num(wg_str):
+    m = re.match(r"(\d+)", str(wg_str or "").strip())
+    return int(m.group(1)) if m else 0
+
+def parse_int_safe(val):
+    s = str(val or "").strip()
+    return int(float(s)) if re.match(r"^-?\d+(\.\d+)?$", s) else 0
+
+def is_scratched(h: dict) -> bool:
+    all_vals = " ".join(str(v) for v in h.values() if v is not None)
+    if any(k in all_vals for k in ("취소", "제외", "실격")):
+        return True
+    if str(h.get("jkName", "") or "").strip() in ("", "-", "없음"):
+        return True
+    return float(h.get("wgBudam", 0) or 0) <= 0
+
+def get_top5_people_2m(hist_df: pd.DataFrame, rc_date_str: str, col_name: str, label: str, min_cnt: int = 10) -> list:
+    if hist_df.empty or col_name not in hist_df.columns:
+        return []
+    dt_2m_ago = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=60)).strftime("%Y%m%d")
+    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_2m_ago) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
+    if sub.empty:
+        return []
+    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
+    sub = sub[sub["ord_num"] < 90]
+    sub["is_place"] = (sub["ord_num"] <= 3).astype(int)
+    st_df = sub.groupby(col_name).agg(rides=("ord_num", "count"), places=("is_place", "sum")).reset_index()
+    st_df = st_df[st_df["rides"] >= min_cnt]
+    if st_df.empty:
+        return []
+    st_df["rate"] = (st_df["places"] / st_df["rides"] * 100.0).round(1)
+    return st_df.sort_values(by=["rate", "places"], ascending=[False, False]).head(5)[col_name].tolist()
+
+def get_combo_pairs(hist_df: pd.DataFrame, rc_date_str: str) -> set:
+    if hist_df.empty or "trName" not in hist_df.columns or "jkName" not in hist_df.columns:
+        return set()
+    dt_2m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=60)).strftime("%Y%m%d")
+    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_2m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
+    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
+    sub = sub[sub["ord_num"] < 90]
+    sub["is_place"] = (sub["ord_num"] <= 3).astype(int)
+    st_df = sub.groupby(["trName", "jkName"]).agg(cnt=("ord_num", "count"), plc=("is_place", "sum")).reset_index()
+    st_df = st_df[(st_df["cnt"] >= 3) & ((st_df["plc"] / st_df["cnt"]) >= 0.45)]
+    return set(zip(st_df["trName"], st_df["jkName"]))
+
+def get_high_div_jockeys(hist_df: pd.DataFrame, rc_date_str: str) -> set:
+    if hist_df.empty or "plcOdds" not in hist_df.columns:
+        return set()
+    dt_3m = (datetime.strptime(rc_date_str, "%Y%m%d") - timedelta(days=90)).strftime("%Y%m%d")
+    sub = hist_df[(hist_df["rcDate"].astype(str) >= dt_3m) & (hist_df["rcDate"].astype(str) < rc_date_str)].copy()
+    sub["ord_num"] = pd.to_numeric(sub["ord"], errors="coerce").fillna(99)
+    sub["plc_odds"] = pd.to_numeric(sub["plcOdds"], errors="coerce").fillna(0.0)
+    hits = sub[(sub["ord_num"] <= 3) & (sub["plc_odds"] >= 3.0)]
+    if hits.empty:
+        return set()
+    vc = hits["jkName"].value_counts()
+    return set(vc[vc >= 2].index.tolist())
+
+def load_1y_history(meet: str, meet_name: str) -> list:
+    os.makedirs("cache", exist_ok=True)
+    cache_path = os.path.join("cache", f"hist_1y_{meet_name}.pkl")
+    now_dt = datetime.now()
+    cutoff_1y = (now_dt - timedelta(days=365)).strftime("%Y%m%d")
+    cached_rows, latest_date = [], ""
+    if os.path.exists(cache_path):
+        try:
+            df_c = pd.read_pickle(cache_path)
+            if not df_c.empty:
+                cached_rows = [x for x in df_c.to_dict("records") if str(x.get("rcDate", "")) >= cutoff_1y]
+                if cached_rows:
+                    latest_date = max(str(x.get("rcDate", "")) for x in cached_rows)
+        except Exception:
+            cached_rows = []
+    start_dt = datetime.strptime(latest_date, "%Y%m%d") if latest_date else (now_dt - timedelta(days=365))
+    new_rows = []
+    for i in range(max(0, (now_dt - start_dt).days) + 1):
+        d = start_dt + timedelta(days=i)
+        if d.weekday() in (4, 5, 6):
+            rows = fetch("/B551015/API214_1/RaceDetailResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={d.strftime('%Y%m%d')}")
+            if rows:
+                new_rows.extend(rows)
+    merged = {}
+    for x in (cached_rows + new_rows):
+        d_s = str(x.get("rcDate", ""))
+        if d_s >= cutoff_1y:
+            merged[(d_s, parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = x
+    final_list = list(merged.values())
+    if final_list:
+        pd.DataFrame(final_list).to_pickle(cache_path)
+    return final_list
+
 def build_formation_grid(horses, meet="1", stage="3c"):
     ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
     top3_nos = {h["no"] for h in ranked[:3]}
     dark_nos = {h["no"] for h in ranked[3:] if h.get("upset_score", 0) >= 15}
-
-    def get_stage_metric(h):
+    def get_metric(h):
         hist = h.get("hist", [])
         s1 = h["adj_s1f"] if h.get("adj_s1f", 0) > 0 else (17.5 if meet == "2" else 14.5)
         g3 = h["avg_g3f"] if h.get("avg_g3f", 99) < 99 else (51.0 if meet == "2" else 38.8)
         g1 = h["avg_g1f"] if h.get("avg_g1f", 99) < 99 else (17.8 if meet == "2" else 13.8)
-        if stage == "3c":
-            c3_vals = [x["c3_ord"] for x in hist[:3] if x.get("c3_ord", 99) < 90]
-            c3_avg = (sum(c3_vals) / len(c3_vals)) if c3_vals else (3.5 if h.get("is_front") else 7.5)
-            return (c3_avg * 0.6) + (s1 * 0.4)
-        else:
-            # 결승선 200m 전: 3코너 위치에서 G3F·G1F 추입 탄력 반영
-            c3_vals = [x["c3_ord"] for x in hist[:3] if x.get("c3_ord", 99) < 90]
-            c3_avg = (sum(c3_vals) / len(c3_vals)) if c3_vals else (3.5 if h.get("is_front") else 7.5)
-            return (c3_avg * 0.35) + (g3 * 0.45) + (g1 * 0.2)
-
-    sorted_h = sorted(horses, key=lambda x: (get_stage_metric(x), x["no"]))
-    n = len(sorted_h)
-    is_jeju = (str(meet) == "2")
+        c3s = [x["c3_ord"] for x in hist[:3] if x.get("c3_ord", 99) < 90]
+        c3_avg = (sum(c3s) / len(c3s)) if c3s else (3.5 if h.get("is_front") else 7.5)
+        return (c3_avg * 0.6 + s1 * 0.4) if stage == "3c" else (c3_avg * 0.35 + g3 * 0.45 + g1 * 0.2)
+    sorted_h = sorted(horses, key=lambda x: (get_metric(x), x["no"]))
+    n, is_jeju = len(sorted_h), (str(meet) == "2")
     col_assign = {}
     for idx, h in enumerate(sorted_h):
         rc = 4 if idx == 0 else (3 if idx < max(2, n * 0.35) else (2 if idx < max(4, n * 0.7) else (1 if idx < n - 1 else 0)))
         col_assign[h["no"]] = rc if is_jeju else (4 - rc)
-
     grid = [["" for _ in range(5)] for _ in range(4)]
     col_order = range(4, -1, -1) if is_jeju else range(5)
     for h in sorted(horses, key=lambda x: -x["no"]):
@@ -34,18 +139,13 @@ def build_formation_grid(horses, meet="1", stage="3c"):
         placed = False
         for r in pref:
             if grid[r][c] == "":
-                grid[r][c] = no
-                placed = True
-                break
+                grid[r][c], placed = no, True; break
         if not placed:
             for r in pref:
                 for cc in col_order:
                     if grid[r][cc] == "":
-                        grid[r][cc] = no
-                        placed = True
-                        break
-                if placed:
-                    break
+                        grid[r][cc], placed = no, True; break
+                if placed: break
     return grid, top3_nos, dark_nos
 
 def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
@@ -56,8 +156,7 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
         u_sc, u_rsn = h.get("upset_score", 0), h.get("upset_reason", "-")
         dh = f"주력({u_rsn})" if idx <= 3 and u_sc >= 20 else ("주력(상위권)" if idx <= 3 else (f"🔥강력복병({u_rsn})" if u_sc >= 25 else (f"⚡주의복병({u_rsn})" if u_sc >= 15 else "-")))
         row = {"예상순위": idx, "종합점수": h["final_score"], "복병지수": u_sc}
-        if is_past_date:
-            row["실제착순"] = h["actual_ord"]
+        if is_past_date: row["실제착순"] = h["actual_ord"]
         row.update({"마번": h["no"], "마명": h["name"], "등급": h["rank"], "기수": h["jk"], "조교사": h["tr"], "부담중량": h["budam"], "각질": "선행/선입" if h["is_front"] else "추입/자유", "해당거리최고기록": h["dist_best"], "해당거리평균기록": h["dist_avg"], "스피드지수": feat.get("avg_spd", "-"), "최고환산기록": f"{feat['best_conv']}초" if feat.get("best_conv", 0) > 0 else "-", "최근3전환산평균": f"{feat['recent3_conv']}초" if feat.get("recent3_conv", 0) > 0 else "-", "스피드 변화": feat.get("trend_slope", 0.0), "평균S1F": h["adj_s1f"] if h["adj_s1f"] > 0 else "-", "평균G3F": h["avg_g3f"] if h["avg_g3f"] < 99 else "-", "평균G1F": h["avg_g1f"] if h["avg_g1f"] < 99 else "-", "직전주로": hist[0]["track"] if hist else "주심/신마", "채점상세내역": h["reason_str"], "복병구분": dh})
         res_list.append(row)
     sh_name = f"{rc_no}경주({target_dist}m)"
@@ -70,12 +169,10 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
             for c in ws[r_i]: c.fill = f_top
         elif "🔥강력복병" in dv or "⚡주의복병" in dv:
             for c in ws[r_i]: c.fill = f_dark
-
-    for stage, label in [("3c", "① 3코너 진입 지점 전개도"), ("200m", "② 결승선 200m 전 전개도")]:
-        grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet, stage=stage)
+    for st_code, lbl in [("3c", "① 3코너 진입 지점"), ("200m", "② 결승선 200m 전")]:
+        grid, top3_nos, dark_nos = build_formation_grid(horses, meet=meet, stage=st_code)
         sr = ws.max_row + 2
-        dir_txt = "◀ 추입 [ 제주(시계방향) " + label + " ➔ ] 선행 ▶" if str(meet) == "2" else "◀ 선행 [ 반시계방향 " + label + " ◀ ] 추입 ▶"
-        ws.cell(row=sr, column=2, value=dir_txt).font = Font(bold=True)
+        ws.cell(row=sr, column=2, value=f"◀ 추입 [ 제주(시계방향) {lbl} ➔ ] 선행 ▶" if str(meet) == "2" else f"◀ 선행 [ 반시계방향 {lbl} ◀ ] 추입 ▶").font = Font(bold=True)
         for ri, rv in enumerate(grid):
             for ci, val in enumerate(rv):
                 cell = ws.cell(row=sr + 1 + ri, column=2 + ci)
