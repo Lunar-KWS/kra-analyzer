@@ -1,7 +1,5 @@
-import base64
 import io
 from PIL import Image, ImageDraw, ImageFont
-
 from openpyxl.styles import PatternFill, Alignment, Font, Border, Side
 
 def _place_horses_on_band(horses, meet, stage, is_top_band):
@@ -114,17 +112,18 @@ def build_track_png(horses, meet="1"):
     top_grid, top3_nos, dark_nos = _place_horses_on_band(horses, meet, "3c", True)
     bot_grid, _, _ = _place_horses_on_band(horses, meet, "200m", False)
 
-    # 고해상도(2배 스케일 1360x700) PNG 이미지 생성 -> 모바일에서 확대해도 깨지지 않음
     S = 2
     img = Image.new("RGB", (680 * S, 350 * S), "#FFFFFF")
     draw = ImageDraw.Draw(img)
-    font_b = ImageFont.load_default(size=14 * S)
-    font_s = ImageFont.load_default(size=12 * S)
+    try:
+        font_b = ImageFont.load_default(size=14 * S)
+        font_s = ImageFont.load_default(size=12 * S)
+    except Exception:
+        font_b = ImageFont.load_default()
+        font_s = ImageFont.load_default()
 
-    # 중앙 연두색 타원 트랙
     draw.rounded_rectangle([30 * S, 118 * S, 650 * S, 222 * S], radius=52 * S, fill="#C6E0B4", outline="#548235", width=3 * S)
 
-    # 회전 방향 화살표 및 구간 텍스트
     if is_jeju:
         lbl_3c, lbl_g1f, goal_x = 515, 365, 115
         draw.line([(160 * S, 155 * S), (510 * S, 155 * S), (510 * S, 195 * S), (185 * S, 195 * S)], fill="#111111", width=3 * S)
@@ -138,7 +137,6 @@ def build_track_png(horses, meet="1"):
     draw.text((lbl_g1f * S, 200 * S), "G1F (-200m)", fill="#E00000", font=font_b)
     draw.text(((goal_x - 16) * S, 200 * S), "Goal", fill="#E00000", font=font_b)
 
-    # 결승선 빨간 점선
     for y in range(224 * S, 338 * S, 12 * S):
         draw.line([(goal_x * S, y), (goal_x * S, y + 6 * S)], fill="#E00000", width=3 * S)
 
