@@ -3,11 +3,7 @@ import streamlit as st
 from datetime import datetime, timedelta
 from time_converter import load_cached_baselines, build_converted_records
 from rules import evaluate_race
-from analyzer_core import (
-    fetch, parse_wg_num, parse_int_safe, is_scratched,
-    get_top5_people_2m, get_combo_pairs, get_high_div_jockeys,
-    load_1y_history, build_formation_grid
-)
+import analyzer_core as ac
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
@@ -23,29 +19,27 @@ with col1:
 with col2:
     today = datetime.now()
     days_to_fri = (4 - today.weekday()) % 7
-    default_date = today + timedelta(days=days_to_fri)
-    sel_date = st.date_input("경주 날짜 선택", value=default_date)
+    sel_date = st.date_input("경주 날짜 선택", value=today + timedelta(days=days_to_fri))
     RC_DATE = sel_date.strftime("%Y%m%d")
 with col3:
     TODAY_TRACK = st.selectbox("당일 주로 상태", TRACK_LIST, index=1)
 
 if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_width=True):
-    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 데이터 수집 및 분석 중..."):
-        today_str = datetime.now().strftime("%Y%m%d")
-        is_past_date = (RC_DATE < today_str)
+    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 데이터 분석 중..."):
+        is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
         cached_dist, cached_tw = load_cached_baselines()
-        hist_all = load_1y_history(MEET, MEET_NAME)
+        hist_all = ac.load_1y_history(MEET, MEET_NAME)
 
         actual_ord_map = {}
         if is_past_date:
             for x in hist_all:
                 if str(x.get("rcDate")) == RC_DATE:
-                    o_val = parse_int_safe(x.get("ord", 99))
-                    actual_ord_map[(parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = f"{o_val}착" if o_val < 90 else "중지/제외"
+                    o_val = ac.parse_int_safe(x.get("ord", 99))
+                    actual_ord_map[(ac.parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = f"{o_val}착" if o_val < 90 else "중지/제외"
 
         entries = []
         for p in range(1, 4):
-            c = fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
+            c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
             if not c: break
             entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
 
@@ -61,7 +55,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         rc_nos = sorted(list(set(int(x.get("rcNo", 0)) for x in entries if int(x.get("rcNo", 0)) > 0)))
         sec_all = []
         for p in range(1, 15):
-            c = fetch("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}")
+            c = ac.fetch("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}")
             if not c: break
             sec_all.extend(c)
         sec_map = {str(x.get("hrName", "")).strip(): x for x in sec_all if x.get("hrName")}
@@ -80,21 +74,20 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             raw_hist_df["meet"] = MEET_NAME
             raw_hist_df = raw_hist_df[raw_hist_df["rcDate"].astype(str) < RC_DATE]
 
-        top5_jk = get_top5_people_2m(raw_hist_df, RC_DATE, "jkName", "기수", min_cnt=10)
-        top5_tr = get_top5_people_2m(raw_hist_df, RC_DATE, "trName", "조교사", min_cnt=10)
-        combo_pairs = get_combo_pairs(raw_hist_df, RC_DATE)
-        high_div_jks = get_high_div_jockeys(raw_hist_df, RC_DATE)
+        top5_jk = ac.get_top5_people_2m(raw_hist_df, RC_DATE, "jkName", "기수", min_cnt=10)
+        top5_tr = ac.get_top5_people_2m(raw_hist_df, RC_DATE, "trName", "조교사", min_cnt=10)
+        combo_pairs = ac.get_combo_pairs(raw_hist_df, RC_DATE)
+        high_div_jks = ac.get_high_div_jockeys(raw_hist_df, RC_DATE)
 
         s1_off, g3_off, g1_off = (0.5, 0.7, 0.5) if MEET == "4" else (0.0, 0.0, 0.0)
         g3_max, g1_max = (62.0, 23.0) if MEET == "2" else (46.0, 18.0)
 
-        race_tables = {}
-        race_horses = {}
+        race_tables, race_horses = {}, {}
         excel_buf = io.BytesIO()
         writer = pd.ExcelWriter(excel_buf, engine="openpyxl")
 
         for rc_no in rc_nos:
-            targets = [x for x in entries if int(x.get("rcNo", 0)) == rc_no and not is_scratched(x)]
+            targets = [x for x in entries if int(x.get("rcNo", 0)) == rc_no and not ac.is_scratched(x)]
             if not targets: continue
             target_dist = int(targets[0].get("rcDist", 1200))
             conv_df = build_converted_records(raw_hist_df, target_dist=target_dist, min_samples=15, cached_dist_stats=cached_dist, cached_tw_stats=cached_tw)
@@ -116,14 +109,14 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                     w_pct, rt = float(x.get("waterPercent", 5.0) or 5.0), float(x.get("rcTime_sec", 0) or 0)
                     conv_t = float(x.get("converted_rcTime", 0) or 0) if pd.notna(x.get("converted_rcTime")) else 0.0
                     spd_idx = float(x.get("speed_index", 0) or 0) if pd.notna(x.get("speed_index")) else None
-                    p_hist.append({"no": parse_int_safe(x.get("chulNo", 0)), "rcDate": x.get("rcDate"), "dist": int(x.get("rcDist", 0) or 0), "track": x.get("track", ""), "wet": w_pct >= 10.0, "water_pct": w_pct, "ord": parse_int_safe(x.get("ord", 99)), "rt": rt, "conv_t": conv_t, "spd_idx": spd_idx, "s1f_ord": parse_int_safe(x.get("sjS1fOrd", 99)) or 99, "c3_ord": parse_int_safe(x.get("sj_3cOrd", 99)) or 99, "c4_ord": parse_int_safe(x.get("sj_4cOrd", 99)) or 99, "bigo": str(x.get("ordBigo", "") or "").strip(), "rank": str(x.get("rank", "") or "").strip(), "tool": str(x.get("hrTool", "") or "").strip(), "wg_val": parse_wg_num(x.get("wgHr", "")), "budam": float(x.get("wgBudam", 0) or 0), "jk": x.get("jkName", ""), "rcName": x.get("rcName", "")})
+                    p_hist.append({"no": ac.parse_int_safe(x.get("chulNo", 0)), "rcDate": x.get("rcDate"), "dist": int(x.get("rcDist", 0) or 0), "track": x.get("track", ""), "wet": w_pct >= 10.0, "water_pct": w_pct, "ord": ac.parse_int_safe(x.get("ord", 99)), "rt": rt, "conv_t": conv_t, "spd_idx": spd_idx, "s1f_ord": ac.parse_int_safe(x.get("sjS1fOrd", 99)) or 99, "c3_ord": ac.parse_int_safe(x.get("sj_3cOrd", 99)) or 99, "c4_ord": ac.parse_int_safe(x.get("sj_4cOrd", 99)) or 99, "bigo": str(x.get("ordBigo", "") or "").strip(), "rank": str(x.get("rank", "") or "").strip(), "tool": str(x.get("hrTool", "") or "").strip(), "wg_val": ac.parse_wg_num(x.get("wgHr", "")), "budam": float(x.get("wgBudam", 0) or 0), "jk": x.get("jkName", ""), "rcName": x.get("rcName", "")})
 
                 same_dist_rt = [x["rt"] for x in p_hist if x["dist"] == target_dist and 30.0 < x["rt"] < 200.0 and x["ord"] < 90]
                 s1_ords = [x["s1f_ord"] for x in p_hist[:3] if x["s1f_ord"] < 99]
                 is_front = (sum(s1_ords)/len(s1_ords) <= 5.0) if s1_ords else (avg_s1f <= (15.6 if MEET == "2" else 14.1) if avg_s1f > 0 else False)
 
                 wg_str = str(h.get("wgHr", "") or "").strip()
-                horses.append({"no": parse_int_safe(h.get("chulNo", 0)), "name": hr_name, "age": parse_int_safe(h.get("age", 9)) or 9, "jk": h.get("jkName", ""), "tr": h.get("trName", ""), "dist": target_dist, "budam": float(h.get("wgBudam", 0) or 0), "rank": str(h.get("rank", "") or "").strip(), "rating": parse_int_safe(h.get("rating", 0)), "tool": str(h.get("hrTool", "") or "").strip(), "wg_hr": wg_str, "wg_val": parse_wg_num(wg_str), "cnt_t": parse_int_safe(h.get("rcCntT", 0)) if not is_past_replay else len(raw_my_h), "hist": p_hist, "is_front": is_front, "avg_s1f": avg_s1f, "avg_g3f": avg_g3f, "avg_g1f": avg_g1f, "dist_best": f"{min(same_dist_rt):.1f}초" if same_dist_rt else "-", "dist_avg": f"{sum(same_dist_rt)/len(same_dist_rt):.1f}초" if same_dist_rt else "-", "actual_ord": actual_ord_map.get((rc_no, hr_name), "-")})
+                horses.append({"no": ac.parse_int_safe(h.get("chulNo", 0)), "name": hr_name, "age": ac.parse_int_safe(h.get("age", 9)) or 9, "jk": h.get("jkName", ""), "tr": h.get("trName", ""), "dist": target_dist, "budam": float(h.get("wgBudam", 0) or 0), "rank": str(h.get("rank", "") or "").strip(), "rating": ac.parse_int_safe(h.get("rating", 0)), "tool": str(h.get("hrTool", "") or "").strip(), "wg_hr": wg_str, "wg_val": ac.parse_wg_num(wg_str), "cnt_t": ac.parse_int_safe(h.get("rcCntT", 0)) if not is_past_replay else len(raw_my_h), "hist": p_hist, "is_front": is_front, "avg_s1f": avg_s1f, "avg_g3f": avg_g3f, "avg_g1f": avg_g1f, "dist_best": f"{min(same_dist_rt):.1f}초" if same_dist_rt else "-", "dist_avg": f"{sum(same_dist_rt)/len(same_dist_rt):.1f}초" if same_dist_rt else "-", "actual_ord": actual_ord_map.get((rc_no, hr_name), "-")})
 
             evaluate_race(horses, MEET, TODAY_TRACK, RC_DATE, top_jockeys=top5_jk, top_trainers=top5_tr, combo_pairs=combo_pairs, high_div_jockeys=high_div_jks)
             ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
@@ -150,7 +143,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
-                grid, top3_nos, dark_nos = build_formation_grid(race_horses[sh_name], meet=MEET)
+                grid, top3_nos, dark_nos = ac.build_formation_grid(race_horses[sh_name], meet=MEET)
                 if MEET == "2":
                     st.caption("◀ 추입(후미) ──── [ 제주(시계방향) 초반 전개 예상도 (진행방향 ➔) ] ──── 선행(앞선) ▶")
                     cols = ["추입권", "중후미", "중위권", "선입권", "선두/선행"]
