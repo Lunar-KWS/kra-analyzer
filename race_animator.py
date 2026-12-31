@@ -76,15 +76,17 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
 
 
         st_c = CAP_STYLES.get(no, CAP_STYLES[1])
-        sim_data.append({"no": no, "gaps": gaps, "bg": st_c["bg"], "bg2": st_c["bg2"], "fg": st_c["fg"], "bd": st_c["bd"]})
+        sim_data.append({"no": no, "lane": h.get("lane_num", 1), "gaps": gaps, "bg": st_c["bg"], "bg2": st_c["bg2"], "fg": st_c["fg"], "bd": st_c["bd"]})
+
 
     for si in range(len(steps)):
         min_g = min(item["gaps"][si] for item in sim_data)
         for item in sim_data:
             item["gaps"][si] = round(item["gaps"][si] - min_g, 2)
 
-    payload = json.dumps({"dist": dist, "steps": steps, "horses": sim_data}, ensure_ascii=False)
-    canvas_h = max(340, len(sim_data) * 34 + 60)
+    payload = json.dumps({"dist": dist, "meet": str(meet), "steps": steps, "horses": sim_data}, ensure_ascii=False)
+    canvas_h = 460
+
 
     return f'''<div style="border:1px solid #e0e0e0;border-radius:10px;background:#fff;padding:8px;font-family:sans-serif;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
