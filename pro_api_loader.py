@@ -6,20 +6,21 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
     cutoff_14d = (dt_target - timedelta(days=14)).strftime("%Y%m%d")
     cutoff_45d = (dt_target - timedelta(days=45)).strftime("%Y%m%d")
 
-    # 1. 주행심사 상세결과 (API20_1) - 최근 4개월치 수집
-    trial_map = {}
-    for p in range(1, 3):
-        rows = fetch("/B551015/API20_1/trialDetailResult_1", f"pageNo={p}&numOfRows=500&meet={meet}")
-        if not rows: break
-        for x in rows:
-            d_s = str(x.get("rcDate", ""))
-            if not d_s or d_s >= rc_date_str: continue
-            nm = str(x.get("hrName", "")).strip()
-            hno = str(x.get("hrNo", "")).strip().lstrip("0")
-            if nm and (nm not in trial_map or d_s > str(trial_map[nm].get("rcDate", ""))):
-                trial_map[nm] = x
-            if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
-                trial_map[hno] = x
+  # 1. 주행심사 상세결과 (API20_1) - 최근 4개월치 수집
+  trial_map = {}
+  for p in range(1, 3):
+      rows = fetch("/B551015/API20_1/trialDetailResult_1", f"pageNo={p}&numOfRows=500&meet={meet}")
+      if not rows: break
+      for x in rows:
+          d_s = str(x.get("rcDate", ""))
+          if not d_s or d_s >= rc_date_str: continue
+          nm = str(x.get("hrName", "")).strip()
+          hno = str(x.get("hrNo", "")).strip().lstrip("0")
+          if nm and (nm not in trial_map or d_s > str(trial_map[nm].get("rcDate", ""))):
+              trial_map[nm] = x
+          if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
+              trial_map[hno] = x
+
 
     # 2. 경주 구간별 성적 정보 (API6_1) - API37_1 누락 구간기록 보완용
     sec6_map = {}
