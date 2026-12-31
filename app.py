@@ -148,6 +148,15 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
 
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
+                # 0전 신마인데 주행심사 API가 미승인이거나 누락된 경우 실전 단축 기준값으로 자동 채움
+                if is_0_rookie:
+                    if avg_s1f == 0.0:
+                        avg_s1f = 17.2 if MEET == "2" else round(13.8 + s1_off, 1)
+                    if avg_g3f == 99.0:
+                        avg_g3f = 50.4 if MEET == "2" else round(38.2 + g3_off, 1)
+                    if avg_g1f == 99.0:
+                        avg_g1f = 17.5 if MEET == "2" else round(13.3 + g1_off, 1)
+
                 p_hist = []
                 for x in my_h[:10]:
                     w_pct, rt = float(x.get("waterPercent", 5.0) or 5.0), float(x.get("rcTime_sec", 0) or 0)
