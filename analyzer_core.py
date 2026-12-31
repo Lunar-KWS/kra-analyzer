@@ -98,11 +98,11 @@ def load_1y_history(meet: str, meet_name: str) -> list:
                     latest_date = max(str(x.get("rcDate", "")) for x in cached_rows)
         except Exception:
             cached_rows = []
-    start_dt = datetime.strptime(latest_date, "%Y%m%d") if latest_date else (now_dt - timedelta(days=365))
+    start_dt = (datetime.strptime(latest_date, "%Y%m%d") + timedelta(days=1)) if latest_date else (now_dt - timedelta(days=365))
     new_rows = []
     for i in range(max(0, (now_dt - start_dt).days) + 1):
         d = start_dt + timedelta(days=i)
-        if d.weekday() in (4, 5, 6):
+        if d.weekday() in (4, 5, 6) and d.strftime("%Y%m%d") < now_dt.strftime("%Y%m%d"):
             rows = fetch("/B551015/API214_1/RaceDetailResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={d.strftime('%Y%m%d')}")
             if rows:
                 new_rows.extend(rows)
@@ -112,9 +112,10 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         if d_s >= cutoff_1y:
             merged[(d_s, parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = x
     final_list = list(merged.values())
-    if final_list:
+    if final_list and new_rows:
         pd.DataFrame(final_list).to_pickle(cache_path)
     return final_list
+
 
 def build_formation_grid(horses, meet="1", stage="3c"):
     ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
