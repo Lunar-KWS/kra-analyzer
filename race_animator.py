@@ -184,52 +184,134 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
         }}
 
 
+        function getOvalPos(ratio, laneOffset, isJeju, W, H) {{
+          const cx = W * 0.5, cy = H * 0.52;
+          const straightL = W * 0.46;
+          const baseR = Math.min(H * 0.30, 132) + laneOffset;
+          const halfS = straightL * 0.5;
+          const arcL = Math.PI * baseR;
+          const totalL = straightL * 2 + arcL * 2;
+          const s = ((ratio % 1) + 1) % 1 * totalL;
+
+          let x = cx, y = cy, dirX = 1;
+          if (!isJeju) {{
+            if (s < straightL) {{
+              const p = s / straightL;
+              x = (cx + halfS) - p * straightL; y = cy - baseR; dirX = -1;
+            }} else if (s < straightL + arcL) {{
+              const ang = -Math.PI / 2 - ((s - straightL) / arcL) * Math.PI;
+              x = (cx - halfS) + baseR * Math.cos(ang); y = cy + baseR * Math.sin(ang);
+              dirX = (Math.sin(ang) > 0) ? -1 : 1;
+            }} else if (s < straightL * 2 + arcL) {{
+              const p = (s - straightL - arcL) / straightL;
+              x = (cx - halfS) + p * straightL; y = cy + baseR; dirX = 1;
+            }} else {{
+              const ang = Math.PI / 2 - ((s - straightL * 2 - arcL) / arcL) * Math.PI;
+              x = (cx + halfS) + baseR * Math.cos(ang); y = cy + baseR * Math.sin(ang);
+              dirX = (Math.sin(ang) > 0) ? -1 : 1;
+            }}
+          }} else {{
+            if (s < straightL) {{
+              const p = s / straightL;
+              x = (cx - halfS) + p * straightL; y = cy - baseR; dirX = 1;
+            }} else if (s < straightL + arcL) {{
+              const ang = -Math.PI / 2 + ((s - straightL) / arcL) * Math.PI;
+              x = (cx + halfS) + baseR * Math.cos(ang); y = cy + baseR * Math.sin(ang);
+              dirX = (Math.sin(ang) < 0) ? 1 : -1;
+            }} else if (s < straightL * 2 + arcL) {{
+              const p = (s - straightL - arcL) / straightL;
+              x = (cx + halfS) - p * straightL; y = cy + baseR; dirX = -1;
+            }} else {{
+              const ang = Math.PI / 2 + ((s - straightL * 2 - arcL) / arcL) * Math.PI;
+              x = (cx - halfS) + baseR * Math.cos(ang); y = cy + baseR * Math.sin(ang);
+              dirX = (Math.sin(ang) < 0) ? 1 : -1;
+            }}
+          }}
+          return {{ x, y, dirX }};
+        }}
+
         function drawFrame() {{
           const W = cv.width, H = cv.height;
           ctx.clearRect(0, 0, W, H);
-          const padL = 45, padR = 55, trackW = W - padL - padR;
+          const isJeju = (DATA.meet === "2");
           const curDist = Math.round(prog * DATA.dist);
           const lbl = document.getElementById("distLabel");
           lbl.innerText = (prog >= 1) ? ("결승선 골인! (" + DATA.dist + "m)") : ("주행 지점: " + curDist + "m / " + DATA.dist + "m");
 
-          ctx.fillStyle = "#dcedc8";
-          ctx.fillRect(padL, 28, trackW, H - 44);
-          for (let m = 0; m <= DATA.dist; m += 50) {{
-            const gx = padL + (m / DATA.dist) * trackW;
-            ctx.strokeStyle = (m === DATA.dist) ? "#e53935" : "rgba(85,139,47,0.28)";
-            ctx.lineWidth = (m === DATA.dist) ? 3 : 1;
-            ctx.beginPath(); ctx.moveTo(gx, 28); ctx.lineTo(gx, H - 16); ctx.stroke();
-            if (m % 200 === 0 || m === DATA.dist) {{
-              ctx.fillStyle = (m === DATA.dist) ? "#d32f2f" : "#33691e";
-              ctx.font = "bold 11px sans-serif";
-              ctx.textAlign = "center";
-              ctx.fillText(m === DATA.dist ? "GOAL" : m + "m", gx, 18);
-            }}
-          }}
+          const cx = W * 0.5, cy = H * 0.52;
+          const straightL = W * 0.46, halfS = straightL * 0.5;
+          const innerR = Math.min(H * 0.30, 132) - 18;
+          const outerR = innerR + 68;
+
+          ctx.fillStyle = "#e6d5b8";
+          ctx.beginPath();
+          ctx.arc(cx - halfS, cy, outerR, Math.PI / 2, -Math.PI / 2);
+          ctx.arc(cx + halfS, cy, outerR, -Math.PI / 2, Math.PI / 2);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = "#8d6e63"; ctx.lineWidth = 3; ctx.stroke();
+
+          ctx.fillStyle = "#c5e1a5";
+          ctx.beginPath();
+          ctx.arc(cx - halfS, cy, innerR, Math.PI / 2, -Math.PI / 2);
+          ctx.arc(cx + halfS, cy, innerR, -Math.PI / 2, Math.PI / 2);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = "#558b2f"; ctx.lineWidth = 3; ctx.stroke();
+
+          ctx.fillStyle = "#33691e"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+          ctx.fillText(isJeju ? "◀ 결승 직선 (시계방향) ◀" : "▶ 결승 직선 (반시계방향) ▶", cx, cy + 6);
+          ctx.fillStyle = "#5d4037"; ctx.font = "bold 12px sans-serif";
+          ctx.fillText(isJeju ? "2C" : "3C", cx - halfS - 28, cy - innerR + 10);
+          ctx.fillText(isJeju ? "3C" : "2C", cx + halfS + 28, cy - innerR + 10);
+          ctx.fillText(isJeju ? "1C" : "4C", cx - halfS - 28, cy + innerR - 6);
+          ctx.fillText(isJeju ? "4C" : "1C", cx + halfS + 28, cy + innerR - 6);
+
+          const goalX = isJeju ? (cx - halfS + 30) : (cx + halfS - 30);
+          ctx.strokeStyle = "#e53935"; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(goalX, cy + innerR); ctx.lineTo(goalX, cy + outerR); ctx.stroke();
+          ctx.fillStyle = "#d32f2f"; ctx.font = "bold 13px sans-serif";
+          ctx.fillText("GOAL", goalX, cy + outerR + 16);
+
+          const totalSweep = (DATA.dist >= 1600) ? 0.94 : 0.56;
+          const endRatio = 0.72;
+          const startRatio = endRatio - totalSweep;
 
           const maxIdx = DATA.steps.length - 1;
           const fIdx = prog * maxIdx;
           const i0 = Math.floor(fIdx), i1 = Math.min(maxIdx, i0 + 1), t = fIdx - i0;
-          const leaderX = padL + prog * trackW;
-          const pxPerMeter = 6.2;
+          const stepDist = (DATA.dist / maxIdx);
 
-        const stepDist = (DATA.dist / maxIdx);
-        const curM = prog * DATA.dist;
-        DATA.horses.forEach((h, idx) => {{
-          const g0 = h.gaps[i0], g1 = h.gaps[i1];
-          const m0 = i0 * stepDist, m1 = i1 * stepDist;
-          const d0 = Math.max(0, m0 - g0 * 3.8);
-          const d1 = Math.max(d0 + 2, m1 - g1 * 3.8);
-          const curHorseM = d0 + (d1 - d0) * t;
-          const ly = 50 + idx * 33;
-          ctx.strokeStyle = "rgba(255,255,255,0.65)";
-          ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.moveTo(padL, ly + 14); ctx.lineTo(padL + trackW, ly + 14); ctx.stroke();
-          const hx = Math.min(padL + trackW, Math.max(padL + 26, padL + (curHorseM / DATA.dist) * trackW));
-          drawHorseAndJockey(hx, ly, h, prog * 95 + idx * 0.9);
-        }});
+          const renderList = DATA.horses.map((h, idx) => {{
+            const g0 = h.gaps[i0], g1 = h.gaps[i1];
+            const d0 = Math.max(0, i0 * stepDist - g0 * 3.8);
+            const d1 = Math.max(d0 + 1.5, i1 * stepDist - g1 * 3.8);
+            const curHorseM = d0 + (d1 - d0) * t;
+            const mRatio = Math.min(1.01, curHorseM / DATA.dist);
+            const trackRatio = startRatio + mRatio * totalSweep;
 
+            const inStretch = (mRatio > 0.72);
+            const baseLane = ((h.lane || 1) - 1) * 14;
+            const spreadOff = inStretch ? ((idx % 4) * 11 * ((mRatio - 0.72) / 0.28)) : 0;
+            const laneOff = Math.min(44, baseLane * (inStretch ? 0.4 : 1.0) + spreadOff);
+            const pos = getOvalPos(trackRatio, laneOff, isJeju, W, H);
+            return {{ h, idx, pos }};
+          }}).sort((a, b) => a.pos.y - b.pos.y);
+
+          renderList.forEach(({{ h, idx, pos }}) => {{
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            if (pos.dirX < 0) ctx.scale(-1, 1);
+            drawHorseAndJockey(0, 0, h, prog * 95 + idx * 0.9);
+            if (pos.dirX < 0) {{
+              ctx.scale(-1, 1);
+              ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#222222"; ctx.lineWidth = 1.5;
+              ctx.beginPath(); ctx.roundRect(-12, -7, 25, 18, 3); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = "#111111"; ctx.font = "bold 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              ctx.fillText(String(h.no), 0.5, 2.2);
+            }}
+            ctx.restore();
+          }});
         }}
+
         drawFrame();
         function openFullAnim() {{
           const frame = window.frameElement;
