@@ -151,11 +151,11 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           // 목과 머리
           ctx.beginPath(); ctx.moveTo(11, -3); ctx.lineTo(21, -13); ctx.lineTo(27, -8); ctx.lineTo(25, -4); ctx.lineTo(15, 2); ctx.closePath(); ctx.fill();
 
-          // 3. 안장(새들클로스) + 마번 숫자
-          ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#555"; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.roundRect(-8, -5, 15, 11, 2); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = "#111111"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(String(h.no), -0.5, 0.8);
+          // 3. 안장(새들클로스) + 마번 숫자 (2배 확대)
+          ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#333333"; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.roundRect(-12, -8, 24, 18, 3); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#111111"; ctx.font = "bold 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(String(h.no), 0, 1.5);
 
           // 4. 기수 전신 복장 (바지 + 상의 + 모자 모두 마번 고유 색상 적용)
           const c1 = h.bg, c2 = h.bg2 || h.bg;
