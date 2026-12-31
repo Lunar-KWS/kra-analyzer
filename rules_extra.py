@@ -62,4 +62,20 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         if today_wet and wet_t and dry_t and ((sum(dry_t)/len(dry_t)) - (sum(wet_t)/len(wet_t))) >= 1.2 and any(x["wet"] and x["ord"] <= 3 for x in hist):
             sc += 3.0; rsn.append("습윤주로1.2초↑단축특화(+3)")
 
+        # 4. 일별훈련 상세정보(API18_1) 기반 조교일수 반영 (승급전 5일 미만 감점 / 장기휴양 10일↑ 가점)
+    tr_days = h.get("train_days", -1)
+    if tr_days >= 0 and hist and not h.get("is_rookie"):
+        last = hist[0]
+        cur_g = int(''.join(filter(str.isdigit, str(h.get("rank", "")))) or 99)
+        last_g = int(''.join(filter(str.isdigit, str(last.get("rank", "")))) or 99)
+        if cur_g < 90 and last_g < 90 and cur_g < last_g and tr_days < 5:
+            sc -= 4.0; rsn.append(f"승급전조교부족({tr_days}일:-4)")
+        elif tr_days >= 10:
+            sc += 3.0; rsn.append(f"집중조교충실({tr_days}일:+3)")
+
+    # 5. 마필 질병 정보(API33) 최근 45일 이내 진료 이력 감점
+    dis_info = h.get("disease_info", "")
+    if dis_info:
+        sc -= 5.0; rsn.append(f"⚠️최근질병진료({dis_info}:-5)")
+
     return sc, rsn
