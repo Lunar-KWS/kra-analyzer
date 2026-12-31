@@ -11,18 +11,20 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
     trial_endpoints = ["/B551015/API336/jejuTrialResult_1", "/B551015/API336/trialResult_1"] if trial_meet == "2" else ["/B551015/API20_1/trialDetailResult_1"]
     for ep in trial_endpoints:
         for ym in months_4:
-            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&rc_month={ym}")
+            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&exmn_ym={ym}")
             if not rows:
                 continue
             for x in rows:
-                d_s = str(x.get("rcDate", ""))
+                d_s = str(x.get("rcDate", "") or x.get("exmnDate", ""))
                 if not d_s or d_s >= rc_date_str:
                     continue
                 nm = str(x.get("hrName", "")).strip()
                 hno = str(x.get("hrNo", "")).strip().lstrip("0")
-                if nm and (nm not in trial_map or d_s > str(trial_map[nm].get("rcDate", ""))):
+                prev_nm_d = str(trial_map.get(nm, {}).get("rcDate", "") or trial_map.get(nm, {}).get("exmnDate", ""))
+                prev_hno_d = str(trial_map.get(hno, {}).get("rcDate", "") or trial_map.get(hno, {}).get("exmnDate", ""))
+                if nm and (nm not in trial_map or d_s > prev_nm_d):
                     trial_map[nm] = x
-                if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
+                if hno and (hno not in trial_map or d_s > prev_hno_d):
                     trial_map[hno] = x
 
         if trial_map:
