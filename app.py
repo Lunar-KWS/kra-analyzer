@@ -240,6 +240,13 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             sh_name = f"{rc_no}경주({target_dist}m)"
             race_tables[sh_name] = (df_race, r_type, r_badge)
             race_horses[sh_name] = horses
+            df_race.to_excel(writer, sheet_name=sh_name, index=False)
+
+        if not race_tables:
+            st.warning(f"⚠️ [{MEET_NAME}] {RC_DATE}에 분석 가능한 유효 경주가 없습니다.")
+            st.stop()
+        writer.close()
+
 
 
         writer.close()
