@@ -6,9 +6,11 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
     avg_s1, avg_g3, avg_g1 = h.get("adj_s1f", 0.0), h["avg_g3f"], h["avg_g1f"]
     today_wet = any(k in str(today_track) for k in ("다습", "포화", "불량"))
     front_cnt = sum(1 for x in horses if x["is_front"])
-    fast_s1f_cnt = sum(1 for x in horses if 0 < x.get("adj_s1f", 0.0) <= 13.9)
+    # [수정 후]
+    s1f_fast_cut = 16.0 if meet == "2" else 13.9
+    fast_s1f_cnt = sum(1 for x in horses if 0 < x.get("adj_s1f", 0.0) <= s1f_fast_cut)
 
-    # ★ 핵심 1순위 변수: 경주 내 평균 S1F / G3F / G1F 상대 순위 (황금 비율: +9점 / +6점)
+    # ★ 핵심 1순위 변수: 경주 내 평균 S1F / G3F / G1F 상대 순위
     s1_list = sorted([x["adj_s1f"] for x in horses if 10.0 <= x.get("adj_s1f", 0.0) <= 20.0])
     g3_list = sorted([x["avg_g3f"] for x in horses if 30.0 <= x["avg_g3f"] < 99.0])
     g1_list = sorted([x["avg_g1f"] for x in horses if 10.0 <= x["avg_g1f"] < 99.0])
@@ -22,9 +24,12 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         sc += bonus; rsn.append(f"★S1F({s1_rank}위)+G3F1위우승유력(+{int(bonus)})")
     elif s1_rank <= 5 and g3_rank <= 5 and g1_rank <= 5:
         sc += 6.0; rsn.append(f"★S1F({s1_rank}위)·G3F({g3_rank}위)·G1F({g1_rank}위)모두5위이내(+6)")
+    elif meet != "2" and g3_rank <= 3 and g1_rank <= 2 and h.get("est_time", 999.0) <= mean_t:
+        sc += 4.5; rsn.append(f"★종반추입탄력우수(G3F{g3_rank}위·G1F{g1_rank}위:+4.5)")
     elif meet != "2" and s1_rank > 5 and (14.0 <= avg_g1 < 99.0):
         pen = -3.0 if h.get("est_time", 999.0) <= mean_t else -10.0
         sc += pen; rsn.append(f"초반하위권(S1F{s1_rank}위)+G1F14초대({avg_g1}초:{int(pen)})")
+
 
     if fast_s1f_cnt >= 5 and (not h["is_front"]) and g3_rank <= 3:
         sc += 4.0; rsn.append("선행경합뒷심추입반사이익(+4)")
