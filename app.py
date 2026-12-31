@@ -1,4 +1,4 @@
-import io, base64, pandas as pd
+import io, pandas as pd
 import streamlit as st
 from datetime import datetime, timedelta
 from time_converter import load_cached_baselines, build_converted_records
@@ -8,7 +8,7 @@ from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
-st.title("🏇 스탤리온 경마복병 분석기")
+st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
 
 MEET_MAP = {"서울 (토/일)": "1", "제주 (금/토)": "2", "부경 (금/일)": "3", "영천": "4"}
 TRACK_LIST = ["건조", "양호", "다습", "포화", "불량"]
@@ -27,7 +27,7 @@ with col3:
     TODAY_TRACK = st.selectbox("당일 주로 상태", TRACK_LIST, index=1)
 
 if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_width=True):
-    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 데이터 분석 중..."):
+    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 데이터 수집 및 분석 중..."):
         is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
         cached_dist, cached_tw = load_cached_baselines()
         hist_all = ac.load_1y_history(MEET, MEET_NAME)
@@ -101,36 +101,35 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 hr_no, hr_name = str(h.get("hrNo", "")).strip(), str(h.get("hrName", "")).strip()
                 sec = sec_map.get(hr_name) or sec_map.get(hr_no.lstrip("0")) or {}
                 db_g3, db_g1, db_s1 = float(sec.get("ARcTimeG3f", 0) or 0), float(sec.get("ARcTimeG1f", 0) or 0), float(sec.get("ARcTimeS1f", 0) or 0)
-              avg_g3f = round(db_g3 + g3_off, 1) if (30.0 <= db_g3 <= g3_max) else 99.0
-              avg_g1f = round(db_g1 + g1_off, 1) if (10.0 <= db_g1 <= g1_max) else 99.0
-              avg_s1f = round(db_s1 + s1_off, 1) if (11.0 <= db_s1 <= 20.0) else 0.0
-             # 0전 신마이거나 구간기록이 비어 있을 때 가장 최근 주행심사 기록으로 자동 대치
-          tr_rec = trial_map.get(hr_name) or trial_map.get(hr_no.lstrip("0")) or {}
-          is_0_rookie = (ac.parse_int_safe(h.get("rcCntT", 0)) == 0 and not is_past_replay)
-          if tr_rec:
-              t_s1 = float(tr_rec.get("s1fTime", 0) or tr_rec.get("seS1fAccTime", 0) or tr_rec.get("bu_1fSTime", 0) or tr_rec.get("jeS1fTime", 0) or 0)
-              t_g3 = float(tr_rec.get("g3fTime", 0) or tr_rec.get("seG3fAccTime", 0) or tr_rec.get("bu_3fGTime", 0) or tr_rec.get("jeG3fTime", 0) or 0)
-              t_g1 = float(tr_rec.get("g1fTime", 0) or tr_rec.get("bu_1fGTime", 0) or tr_rec.get("jeG1fTime", 0) or 0)
-              s1_cut = -0.3 if is_0_rookie else 0.0
-              g3_cut = -0.35 if is_0_rookie else 0.0
-              if avg_s1f == 0.0 and (11.0 <= t_s1 <= 20.0): avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
-              if avg_g3f == 99.0 and (30.0 <= t_g3 <= g3_max): avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
-              if avg_g1f == 99.0 and (10.0 <= t_g1 <= g1_max): avg_g1f = round(t_g1 + g1_off, 1)
+                avg_g3f = round(db_g3 + g3_off, 1) if (30.0 <= db_g3 <= g3_max) else 99.0
+                avg_g1f = round(db_g1 + g1_off, 1) if (10.0 <= db_g1 <= g1_max) else 99.0
+                avg_s1f = round(db_s1 + s1_off, 1) if (11.0 <= db_s1 <= 20.0) else 0.0
 
-              raw_my_h = sorted(hist_by_horse.get(hr_name) or hist_by_horse.get(hr_no.lstrip("0")) or [], key=lambda x: str(x.get("rcDate", "")), reverse=True)
-              if avg_g3f == 99.0 and raw_my_h:
-                  fb_g3 = [round(v + g3_off, 1) for v in [float(x.get("bu_3fGTime", 0) or x.get("jeG3fTime", 0) or x.get("jeG3fAccTime", 0) or x.get("je_3fGTime", 0) or x.get("seG3fAccTime", 0) or 0) for x in raw_my_h[:5]] if 30.0 <= v <= g3_max]
-                  if fb_g3: avg_g3f = round(sum(fb_g3)/len(fb_g3), 1)
-              if avg_g1f == 99.0 and raw_my_h:
-                  fb_g1 = []
-                  for x in raw_my_h[:5]:
-                      rt_x, g1_acc_x = float(x.get("rcTime", 0) or 0), float(x.get("jeG1fAccTime", 0) or x.get("seG1fAccTime", 0) or 0)
-                      v = float(x.get("bu_1fGTime", 0) or x.get("jeG1fTime", 0) or x.get("je_1fGTime", 0) or 0)
-                      if v == 0 and rt_x > 0 and g1_acc_x > 0: v = round(rt_x - g1_acc_x, 1)
-                      if 10.0 <= v <= g1_max: fb_g1.append(round(v + g1_off, 1))
-                  if fb_g1: avg_g1f = round(sum(fb_g1)/len(fb_g1), 1)
+                raw_my_h = sorted(hist_by_horse.get(hr_name) or hist_by_horse.get(hr_no.lstrip("0")) or [], key=lambda x: str(x.get("rcDate", "")), reverse=True)
+                if avg_g3f == 99.0 and raw_my_h:
+                    fb_g3 = [round(v + g3_off, 1) for v in [float(x.get("bu_3fGTime", 0) or x.get("jeG3fTime", 0) or x.get("jeG3fAccTime", 0) or x.get("je_3fGTime", 0) or x.get("seG3fAccTime", 0) or 0) for x in raw_my_h[:5]] if 30.0 <= v <= g3_max]
+                    if fb_g3: avg_g3f = round(sum(fb_g3)/len(fb_g3), 1)
+                if avg_g1f == 99.0 and raw_my_h:
+                    fb_g1 = []
+                    for x in raw_my_h[:5]:
+                        rt_x, g1_acc_x = float(x.get("rcTime", 0) or 0), float(x.get("jeG1fAccTime", 0) or x.get("seG1fAccTime", 0) or 0)
+                        v = float(x.get("bu_1fGTime", 0) or x.get("jeG1fTime", 0) or x.get("je_1fGTime", 0) or 0)
+                        if v == 0 and rt_x > 0 and g1_acc_x > 0: v = round(rt_x - g1_acc_x, 1)
+                        if 10.0 <= v <= g1_max: fb_g1.append(round(v + g1_off, 1))
+                    if fb_g1: avg_g1f = round(sum(fb_g1)/len(fb_g1), 1)
 
-                
+                tr_rec = trial_map.get(hr_name) or trial_map.get(hr_no.lstrip("0")) or {}
+                is_0_rookie = (ac.parse_int_safe(h.get("rcCntT", 0)) == 0 and not is_past_replay)
+                if tr_rec:
+                    t_s1 = float(tr_rec.get("s1fTime", 0) or tr_rec.get("seS1fAccTime", 0) or tr_rec.get("bu_1fSTime", 0) or tr_rec.get("jeS1fTime", 0) or 0)
+                    t_g3 = float(tr_rec.get("g3fTime", 0) or tr_rec.get("seG3fAccTime", 0) or tr_rec.get("bu_3fGTime", 0) or tr_rec.get("jeG3fTime", 0) or 0)
+                    t_g1 = float(tr_rec.get("g1fTime", 0) or tr_rec.get("bu_1fGTime", 0) or tr_rec.get("jeG1fTime", 0) or 0)
+                    s1_cut = -0.3 if is_0_rookie else 0.0
+                    g3_cut = -0.35 if is_0_rookie else 0.0
+                    if avg_s1f == 0.0 and (11.0 <= t_s1 <= 20.0): avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
+                    if avg_g3f == 99.0 and (30.0 <= t_g3 <= g3_max): avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
+                    if avg_g1f == 99.0 and (10.0 <= t_g1 <= g1_max): avg_g1f = round(t_g1 + g1_off, 1)
+
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
                 p_hist = []
                 for x in my_h[:10]:
@@ -171,8 +170,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
             with tab:
                 st.dataframe(df_t, use_container_width=True, hide_index=True)
-                st.caption("🏇 경주 구간별 전개 예상도 (상단: 3F 진입 지점 / 하단: G1F ➔ Goal 결승선 200m 전)")
+                st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
                 st.components.v1.html(build_track_zoom_html(race_horses[sh_name], meet=MEET), height=230, scrolling=False)
-                st.caption("🎬 100m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
+                st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
                 st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=MEET, target_dist=int(sh_name.split("(")[1].replace("m)", ""))), height=max(410, len(race_horses[sh_name]) * 34 + 125), scrolling=False)
-
