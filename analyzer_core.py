@@ -179,7 +179,7 @@ def load_trial_map(meet: str, rc_date_str: str) -> dict:
     trial_map = {}
     # 최근 주행심사 합격마 데이터 1,000건(약 4개월치) 일괄 조회
     for p in range(1, 3):
-        rows = fetch("/B551015/API41_1/trialRaceResult_1", f"pageNo={p}&numOfRows=500&meet={meet}")
+        rows = fetch("/B551015/API41_1/trialResult_1", f"pageNo={p}&numOfRows=500&meet={meet}")
         if not rows:
             break
         for x in rows:
