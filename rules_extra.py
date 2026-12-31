@@ -114,18 +114,15 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         extra_meters = round(block_cnt * m_per_lane, 1)
         h["lane_num"] = min(4, block_cnt + 1)
         h["extra_m"] = extra_meters
-        if h["no"] <= 3 and block_cnt == 0 and outer_slower >= 2:
-            b_val = round((4.5 if first_c_dist <= 200 else 3.0) * straight_mult, 1)
+        if h["no"] <= 3 and block_cnt == 0 and outer_slower >= 2 and first_c_dist <= 250:
+            b_val = 2.0
             sc += b_val
             rsn.append(f"1열최내측선점(코너{first_c_dist}m:+{b_val})")
-        elif block_cnt == 0 and h["no"] >= 7 and avg_s1 <= (min(valid_s1s) + 0.12):
-            b_val = round(2.5 * straight_mult, 1)
-            sc += b_val
-            rsn.append(f"외곽초반압도내측진입(+{b_val})")
-        elif extra_meters >= 9.0 and h["no"] >= 5:
-            p_val = round(-0.22 * extra_meters * straight_mult, 1)
+        elif extra_meters >= 18.0 and h["no"] >= 7 and str(meet) != "3":
+            p_val = -2.0
             sc += p_val
             rsn.append(f"{block_cnt+1}열외곽손실(+{extra_meters}m:{p_val})")
+
 
     return sc, rsn
 
