@@ -31,6 +31,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
         cached_dist, cached_tw = load_cached_baselines()
         hist_all = ac.load_1y_history(MEET, MEET_NAME)
+        trial_map = ac.load_trial_map(MEET, RC_DATE)
 
         actual_ord_map = {}
         if is_past_date:
@@ -103,6 +104,16 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
               avg_g3f = round(db_g3 + g3_off, 1) if (30.0 <= db_g3 <= g3_max) else 99.0
               avg_g1f = round(db_g1 + g1_off, 1) if (10.0 <= db_g1 <= g1_max) else 99.0
               avg_s1f = round(db_s1 + s1_off, 1) if (11.0 <= db_s1 <= 20.0) else 0.0
+             # 0전 신마이거나 구간기록이 비어 있을 때 가장 최근 주행심사 기록으로 자동 대치
+             tr_rec = trial_map.get(hr_name) or trial_map.get(hr_no.lstrip("0")) or {}
+             if tr_rec:
+                 t_s1 = float(tr_rec.get("s1fTime", 0) or tr_rec.get("seS1fAccTime", 0) or tr_rec.get("bu_1fSTime", 0) or tr_rec.get("jeS1fTime", 0) or 0)
+                 t_g3 = float(tr_rec.get("g3fTime", 0) or tr_rec.get("seG3fAccTime", 0) or tr_rec.get("bu_3fGTime", 0) or tr_rec.get("jeG3fTime", 0) or 0)
+                 t_g1 = float(tr_rec.get("g1fTime", 0) or tr_rec.get("bu_1fGTime", 0) or tr_rec.get("jeG1fTime", 0) or 0)
+                 if avg_s1f == 0.0 and (11.0 <= t_s1 <= 20.0): avg_s1f = round(t_s1 + s1_off, 1)
+                 if avg_g3f == 99.0 and (30.0 <= t_g3 <= g3_max): avg_g3f = round(t_g3 + g3_off, 1)
+                 if avg_g1f == 99.0 and (10.0 <= t_g1 <= g1_max): avg_g1f = round(t_g1 + g1_off, 1)
+
 
               raw_my_h = sorted(hist_by_horse.get(hr_name) or hist_by_horse.get(hr_no.lstrip("0")) or [], key=lambda x: str(x.get("rcDate", "")), reverse=True)
               if avg_g3f == 99.0 and raw_my_h:
