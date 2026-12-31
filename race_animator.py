@@ -206,15 +206,22 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           const leaderX = padL + prog * trackW;
           const pxPerMeter = 6.2;
 
-          DATA.horses.forEach((h, idx) => {{
-            const g = h.gaps[i0] * (1 - t) + h.gaps[i1] * t;
-            const ly = 50 + idx * 33;
-            ctx.strokeStyle = "rgba(255,255,255,0.65)";
-            ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(padL, ly + 14); ctx.lineTo(padL + trackW, ly + 14); ctx.stroke();
-            const hx = Math.max(padL + 26, leaderX - g * pxPerMeter);
-            drawHorseAndJockey(hx, ly, h, prog * 95 + idx * 0.9);
-          }});
+        const stepDist = (DATA.dist / maxIdx);
+        const curM = prog * DATA.dist;
+        DATA.horses.forEach((h, idx) => {{
+          const g0 = h.gaps[i0], g1 = h.gaps[i1];
+          const m0 = i0 * stepDist, m1 = i1 * stepDist;
+          const d0 = Math.max(0, m0 - g0 * 1.6);
+          const d1 = Math.max(d0 + 4, m1 - g1 * 1.6);
+          const curHorseM = d0 + (d1 - d0) * t;
+          const ly = 50 + idx * 33;
+          ctx.strokeStyle = "rgba(255,255,255,0.65)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(padL, ly + 14); ctx.lineTo(padL + trackW, ly + 14); ctx.stroke();
+          const hx = Math.min(padL + trackW, Math.max(padL + 26, padL + (curHorseM / DATA.dist) * trackW));
+          drawHorseAndJockey(hx, ly, h, prog * 95 + idx * 0.9);
+        }});
+
         }}
         drawFrame();
         function openFullAnim() {{
