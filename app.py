@@ -242,12 +242,24 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         st.success(f"✅ [{MEET_NAME}] {RC_DATE} 전체 {len(race_tables)}개 경주 분석 완료!")
         st.download_button("📥 분석결과 엑셀 다운로드", data=excel_buf.getvalue(), file_name=f"{MEET_NAME}_분석_{RC_DATE}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
-        tabs = st.tabs(list(race_tables.keys()))
-        for tab, (sh_name, df_t) in zip(tabs, race_tables.items()):
+        def highlight_upset_row(row):
+            if "🚨이변가능마" in str(row.get("복병구분", "")):
+                return ["color: #D32F2F; font-weight: bold; background-color: #FFF5F5"] * len(row)
+            return [""] * len(row)
+
+        tabs = st.tabs([f"{k} [{v[1]}]" for k, v in race_tables.items()])
+        for tab, (sh_name, (df_t, r_type, r_badge)) in zip(tabs, race_tables.items()):
             with tab:
-                st.dataframe(df_t, use_container_width=True, hide_index=True)
+                if r_type == "유력":
+                    st.success(r_badge)
+                elif r_type == "혼전":
+                    st.error(r_badge)
+                else:
+                    st.info(r_badge)
+                st.dataframe(df_t.style.apply(highlight_upset_row, axis=1), use_container_width=True, hide_index=True)
                 st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
                 st.components.v1.html(build_track_zoom_html(race_horses[sh_name], meet=MEET), height=230, scrolling=False)
                 st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
                 st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=MEET, target_dist=int(sh_name.split("(")[1].replace("m)", ""))), height=520, scrolling=False)
+
 
