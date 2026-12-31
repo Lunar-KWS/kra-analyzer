@@ -197,10 +197,36 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
             evaluate_race(horses, MEET, TODAY_TRACK, RC_DATE, top_jockeys=top5_jk, top_trainers=top5_tr, combo_pairs=combo_pairs, high_div_jockeys=high_div_jks)
             ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
+
+            # ★ 경주 판세(유력 vs 혼전) 판정: 1~6위 예상기록 편차 및 상위권 점수 격차 분석
+            valid_ests = [x.get("est_time", 999.0) for x in ranked[:6] if x.get("est_time", 999.0) < 900]
+            spread_1_6 = (max(valid_ests) - min(valid_ests)) if len(valid_ests) >= 5 else 1.5
+            gap_1_3 = (ranked[0]["final_score"] - ranked[2]["final_score"]) if len(ranked) >= 3 else 0.0
+            gap_2_4 = (ranked[1]["final_score"] - ranked[3]["final_score"]) if len(ranked) >= 4 else 0.0
+
+            if gap_1_3 >= 8.0 or gap_2_4 >= 7.5 or spread_1_6 >= 1.6:
+                r_type = "유력"
+                r_badge = f"🎯 유력 경주 (상위권 기록·점수 우위 뚜렷 / 1~6위 편차 {spread_1_6:.2f}초)"
+            elif spread_1_6 <= 1.0 and gap_1_3 < 6.0:
+                r_type = "혼전"
+                r_badge = f"🔥 혼전 경주 (1~6위 예상기록 {spread_1_6:.2f}초 이내 초박빙 접전)"
+            else:
+                r_type = "보통"
+                r_badge = f"⚖️ 일반 경주 (1~6위 예상기록 편차 {spread_1_6:.2f}초)"
+
             rows = []
             for idx, h in enumerate(ranked, start=1):
                 u_sc, u_rsn = h.get("upset_score", 0), h.get("upset_reason", "-")
-                dh = f"주력({u_rsn})" if idx <= 3 and u_sc >= 20 else ("주력" if idx <= 3 else (f"🔥강력복병({u_rsn})" if u_sc >= 25 else (f"⚡주의복병({u_rsn})" if u_sc >= 15 else "-")))
+                if idx <= 3:
+                    dh = f"주력({u_rsn})" if u_sc >= 20 else "주력"
+                elif r_type == "유력" and (u_sc >= 15 or h.get("avg_g1f", 99) <= (15.5 if MEET == "2" else 13.0)):
+                    dh = f"🚨이변가능마({u_rsn})"
+                elif u_sc >= 25:
+                    dh = f"🔥강력복병({u_rsn})"
+                elif u_sc >= 15:
+                    dh = f"⚡주의복병({u_rsn})"
+                else:
+                    dh = "-"
                 r = {"예상순위": idx, "종합점수": h["final_score"], "복병지수": u_sc}
                 if is_past_date: r["실제착순"] = h["actual_ord"]
                 r.update({"마번": h["no"], "마명": h["name"], "기수": h["jk"], "조교사": h["tr"], "부중": h["budam"], "각질": "선행/선입" if h["is_front"] else "추입/자유", "해당거리최고": h["dist_best"], "해당거리평균": h["dist_avg"], "평균S1F": h["adj_s1f"] if h["adj_s1f"] > 0 else "-", "평균G3F": h["avg_g3f"] if h["avg_g3f"] < 99 else "-", "평균G1F": h["avg_g1f"] if h["avg_g1f"] < 99 else "-", "채점상세": h["reason_str"], "복병구분": dh})
@@ -208,9 +234,9 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
             df_race = pd.DataFrame(rows)
             sh_name = f"{rc_no}경주({target_dist}m)"
-            race_tables[sh_name] = df_race
+            race_tables[sh_name] = (df_race, r_type, r_badge)
             race_horses[sh_name] = horses
-            df_race.to_excel(writer, sheet_name=sh_name, index=False)
+
 
         writer.close()
         st.success(f"✅ [{MEET_NAME}] {RC_DATE} 전체 {len(race_tables)}개 경주 분석 완료!")
