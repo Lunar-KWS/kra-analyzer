@@ -112,6 +112,8 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         )
 
         extra_meters = round(block_cnt * m_per_lane, 1)
+        h["lane_num"] = min(4, block_cnt + 1)
+        h["extra_m"] = extra_meters
         if h["no"] <= 3 and block_cnt == 0 and outer_slower >= 2:
             b_val = round((4.5 if first_c_dist <= 200 else 3.0) * straight_mult, 1)
             sc += b_val
