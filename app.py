@@ -8,8 +8,20 @@ from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
 from pro_api_loader import load_all_pro_data
 
-st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
-st.title("🏇 스탤리온 복병 분석기")
+import base64
+st.set_page_config(page_title="Stallion 경마 분석기", page_icon="🏇", layout="wide")
+
+try:
+    with open("banner.png", "rb") as f:
+        b64_img = base64.b64encode(f.read()).decode("utf-8")
+    st.markdown(f"""
+        <div style="display:flex; justify-content:center; align-items:center; width:100%; margin-bottom:14px;">
+            <img src="data:image/png;base64,{b64_img}" style="width:100%; max-width:960px; height:auto; max-height:190px; object-fit:contain; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);"/>
+        </div>
+    """, unsafe_allow_html=True)
+except Exception:
+    st.title("🏇 Stallion 경마 분석기")
+
 
 MEET_MAP = {"서울 (토/일)": "1", "제주 (금/토)": "2", "부경 (금/일)": "3", "영천": "4"}
 TRACK_LIST = ["건조", "양호", "다습", "포화", "불량"]
