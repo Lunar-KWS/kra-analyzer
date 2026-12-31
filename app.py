@@ -9,7 +9,7 @@ from race_animator import build_race_animation_html
 from pro_api_loader import load_all_pro_data
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
-st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
+st.title("🏇 스탤리온 복병 분석기")
 
 MEET_MAP = {"서울 (토/일)": "1", "제주 (금/토)": "2", "부경 (금/일)": "3", "영천": "4"}
 TRACK_LIST = ["건조", "양호", "다습", "포화", "불량"]
@@ -182,7 +182,6 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
         writer.close()
         st.success(f"✅ [{MEET_NAME}] {RC_DATE} 전체 {len(race_tables)}개 경주 분석 완료!")
-        st.caption(f"디버그: 주행심사 {len(trial_map)}건 | 원본테스트: {ac.fetch('/B551015/API20_1/ridingTestResult_1', 'pageNo=1&numOfRows=2&meet=3')[:1]}")
         st.download_button("📥 분석결과 엑셀 다운로드", data=excel_buf.getvalue(), file_name=f"{MEET_NAME}_분석_{RC_DATE}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
         tabs = st.tabs(list(race_tables.keys()))
