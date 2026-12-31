@@ -174,3 +174,22 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
         elif "🔥강력복병" in dv or "⚡주의복병" in dv:
             for c in ws[r_i]: c.fill = f_dark
     draw_track_diagram_excel(ws, horses, meet=meet)
+
+def load_trial_map(meet: str, rc_date_str: str) -> dict:
+    trial_map = {}
+    dt_target = datetime.strptime(rc_date_str, "%Y%m%d")
+    # 최근 4개월간 주행심사 기록 조회
+    for m_off in range(4):
+        ym = (dt_target - timedelta(days=30 * m_off)).strftime("%Y%m")
+        rows = fetch("/B551015/API41_1/trialRaceResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_month={ym}")
+        for x in rows:
+            d_s = str(x.get("rcDate", ""))
+            if not d_s or d_s >= rc_date_str:
+                continue
+            nm = str(x.get("hrName", "")).strip()
+            hno = str(x.get("hrNo", "")).strip().lstrip("0")
+            if nm and (nm not in trial_map or d_s > str(trial_map[nm].get("rcDate", ""))):
+                trial_map[nm] = x
+            if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
+                trial_map[hno] = x
+    return trial_map
