@@ -1,4 +1,4 @@
-import io
+import io, base64
 from PIL import Image, ImageDraw, ImageFont
 from openpyxl.styles import PatternFill, Alignment, Font, Border, Side
 
@@ -162,3 +162,30 @@ def build_track_png(horses, meet="1"):
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+def build_track_zoom_html(horses, meet="1"):
+    png_b64 = base64.b64encode(build_track_png(horses, meet=meet)).decode("utf-8")
+    return f'''<div id="box" style="width:100%;overflow:hidden;border:1px solid #e0e0e0;border-radius:10px;background:#fff;touch-action:none;">
+      <img id="pic" src="data:image/png;base64,{png_b64}" style="width:100%;height:auto;display:block;transform-origin:0 0;"/>
+    </div>
+    <script>
+      const box=document.getElementById("box"), pic=document.getElementById("pic");
+      let sc=1, px=0, py=0, d0=0, x0=0, y0=0, drag=false;
+      const dist=(t)=>Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY);
+      const upd=()=>{{ pic.style.transform=`translate(${{px}}px,${{py}}px) scale(${{sc}})`; }};
+      box.addEventListener("touchstart",e=>{{
+        if(e.touches.length===2){{ d0=dist(e.touches); }}
+        else if(e.touches.length===1 && sc>1){{ drag=true; x0=e.touches[0].clientX-px; y0=e.touches[0].clientY-py; }}
+      }},{{passive:false}});
+      box.addEventListener("touchmove",e=>{{
+        e.preventDefault();
+        if(e.touches.length===2 && d0>0){{
+          const d1=dist(e.touches); sc=Math.min(4,Math.max(1,sc*(d1/d0))); d0=d1;
+          if(sc===1){{ px=0; py=0; }} upd();
+        }} else if(e.touches.length===1 && drag && sc>1){{
+          px=e.touches[0].clientX-x0; py=e.touches[0].clientY-y0; upd();
+        }}
+      }},{{passive:false}});
+      box.addEventListener("touchend",()=>{{ drag=false; }});
+      box.addEventListener("dblclick",()=>{{ sc=1; px=0; py=0; upd(); }});
+    </script>'''
