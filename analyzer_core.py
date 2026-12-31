@@ -177,11 +177,11 @@ def save_race_sheet(writer, horses, rc_no, target_dist, is_past_date, meet="1"):
 
 def load_trial_map(meet: str, rc_date_str: str) -> dict:
     trial_map = {}
-    dt_target = datetime.strptime(rc_date_str, "%Y%m%d")
-    # 최근 4개월간 주행심사 기록 조회
-    for m_off in range(4):
-        ym = (dt_target - timedelta(days=30 * m_off)).strftime("%Y%m")
-        rows = fetch("/B551015/API41_1/trialRaceResult_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_month={ym}")
+    # 최근 주행심사 합격마 데이터 1,000건(약 4개월치) 일괄 조회
+    for p in range(1, 3):
+        rows = fetch("/B551015/API41_1/trialRaceResult_1", f"pageNo={p}&numOfRows=500&meet={meet}")
+        if not rows:
+            break
         for x in rows:
             d_s = str(x.get("rcDate", ""))
             if not d_s or d_s >= rc_date_str:
@@ -193,3 +193,4 @@ def load_trial_map(meet: str, rc_date_str: str) -> dict:
             if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
                 trial_map[hno] = x
     return trial_map
+
