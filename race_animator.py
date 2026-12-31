@@ -1,6 +1,53 @@
-import json
+import json, base64, io
+from PIL import Image, ImageDraw, ImageFont
+
+def _hex_to_rgb(hx):
+    hx = hx.lstrip("#")
+    return tuple(int(hx[i:i+2], 16) for i in (0, 2, 4))
+
+def _build_gif_sprites(cap_styles):
+    """horse_race.gif에서 경주마 스프라이트를 추출해 1~16번 공식 모자·안장색으로 변환"""
+    sprites = {}
+    try:
+        gif = Image.open("horse_race.gif")
+        gif.seek(0)
+        rgba = gif.convert("RGBA")
+        w, h = rgba.size
+        # horse_race.gif 우측 하단 1번 말 영역 크롭 (약 42% x 46%)
+        crop_box = (int(w * 0.56), int(h * 0.52), w, h)
+        base_horse = rgba.crop(crop_box)
+        bw, bh = base_horse.size
+
+        for no, st in cap_styles.items():
+            c1 = _hex_to_rgb(st["bg"])
+            c2 = _hex_to_rgb(st["bg2"]) if st["bg2"] else c1
+            img = base_horse.copy()
+            px = img.load()
+            for y in range(bh):
+                for x in range(bw):
+                    r, g, b, a = px[x, y]
+                    # 흰색 배경 투명화
+                    if r > 235 and g > 235 and b > 235:
+                        px[x, y] = (255, 255, 255, 0)
+                    # 원본 1번 말의 붉은색 모자·안장 영역을 해당 마번의 공식 모자색(줄무늬 포함)으로 변환
+                    elif r > 150 and g < 85 and b < 85:
+                        use_c = c2 if (st["bg2"] and (x // 4) % 2 == 1) else c1
+                        px[x, y] = (use_c[0], use_c[1], use_c[2], 255)
+            # 안장 위 선명한 마번 숫자 표기
+            draw = ImageDraw.Draw(img)
+            sx, sy = int(bw * 0.36), int(bh * 0.50)
+            draw.rounded_rectangle([sx - 8, sy - 7, sx + 9, sy + 7], radius=2, fill=c1, outline=_hex_to_rgb(st["bd"]), width=1)
+            draw.text((sx - (4 if no >= 10 else 2), sy - 5), str(no), fill=_hex_to_rgb(st["fg"]))
+
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            sprites[no] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
+    except Exception:
+        pass
+    return sprites
 
 # KRA 공식 출전 번호별 기수 모자·기수복·안장 색상 (1~16번, 11~16번 줄무늬 포함)
+
 CAP_STYLES = {
     1:  {"bg": "#FFFFFF", "bg2": None,      "fg": "#111111", "bd": "#444444"},
     2:  {"bg": "#FFEB00", "bg2": None,      "fg": "#111111", "bd": "#B5A600"},
