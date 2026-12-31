@@ -13,7 +13,7 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
         for ym in months_4:
             rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&rc_month={ym}")
             if not rows:
-                break
+                continue
             for x in rows:
                 d_s = str(x.get("rcDate", ""))
                 if not d_s or d_s >= rc_date_str:
