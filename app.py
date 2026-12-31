@@ -100,11 +100,24 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 hr_no, hr_name = str(h.get("hrNo", "")).strip(), str(h.get("hrName", "")).strip()
                 sec = sec_map.get(hr_name) or sec_map.get(hr_no.lstrip("0")) or {}
                 db_g3, db_g1, db_s1 = float(sec.get("ARcTimeG3f", 0) or 0), float(sec.get("ARcTimeG1f", 0) or 0), float(sec.get("ARcTimeS1f", 0) or 0)
-                avg_g3f = round(db_g3 + g3_off, 1) if (30.0 <= db_g3 <= g3_max) else 99.0
-                avg_g1f = round(db_g1 + g1_off, 1) if (10.0 <= db_g1 <= g1_max) else 99.0
-                avg_s1f = round(db_s1 + s1_off, 1) if (11.0 <= db_s1 <= 20.0) else 0.0
+              avg_g3f = round(db_g3 + g3_off, 1) if (30.0 <= db_g3 <= g3_max) else 99.0
+              avg_g1f = round(db_g1 + g1_off, 1) if (10.0 <= db_g1 <= g1_max) else 99.0
+              avg_s1f = round(db_s1 + s1_off, 1) if (11.0 <= db_s1 <= 20.0) else 0.0
 
-                raw_my_h = sorted(hist_by_horse.get(hr_name) or hist_by_horse.get(hr_no.lstrip("0")) or [], key=lambda x: str(x.get("rcDate", "")), reverse=True)
+              raw_my_h = sorted(hist_by_horse.get(hr_name) or hist_by_horse.get(hr_no.lstrip("0")) or [], key=lambda x: str(x.get("rcDate", "")), reverse=True)
+              if avg_g3f == 99.0 and raw_my_h:
+                  fb_g3 = [round(v + g3_off, 1) for v in [float(x.get("bu_3fGTime", 0) or x.get("jeG3fTime", 0) or x.get("jeG3fAccTime", 0) or x.get("je_3fGTime", 0) or x.get("seG3fAccTime", 0) or 0) for x in raw_my_h[:5]] if 30.0 <= v <= g3_max]
+                  if fb_g3: avg_g3f = round(sum(fb_g3)/len(fb_g3), 1)
+              if avg_g1f == 99.0 and raw_my_h:
+                  fb_g1 = []
+                  for x in raw_my_h[:5]:
+                      rt_x, g1_acc_x = float(x.get("rcTime", 0) or 0), float(x.get("jeG1fAccTime", 0) or x.get("seG1fAccTime", 0) or 0)
+                      v = float(x.get("bu_1fGTime", 0) or x.get("jeG1fTime", 0) or x.get("je_1fGTime", 0) or 0)
+                      if v == 0 and rt_x > 0 and g1_acc_x > 0: v = round(rt_x - g1_acc_x, 1)
+                      if 10.0 <= v <= g1_max: fb_g1.append(round(v + g1_off, 1))
+                  if fb_g1: avg_g1f = round(sum(fb_g1)/len(fb_g1), 1)
+
+                
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
                 p_hist = []
                 for x in my_h[:10]:
