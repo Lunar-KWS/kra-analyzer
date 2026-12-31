@@ -152,34 +152,30 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           // 목과 머리
           ctx.beginPath(); ctx.moveTo(11, -3); ctx.lineTo(21, -13); ctx.lineTo(27, -8); ctx.lineTo(25, -4); ctx.lineTo(15, 2); ctx.closePath(); ctx.fill();
 
-          // 3. 안장(새들클로스) + 마번 숫자 (2배 확대)
-          ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#333333"; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.roundRect(-12, -8, 24, 18, 3); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = "#111111"; ctx.font = "bold 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(String(h.no), 0, 1.5);
-
-          // 4. 기수 전신 복장 (바지 + 상의 + 모자 모두 마번 고유 색상 적용)
+          // 3. 기수 전신 복장 먼저 그리기 (바지 + 부츠 + 상의 + 팔 + 모자)
           const c1 = h.bg, c2 = h.bg2 || h.bg;
-          // 기수 다리/바지 (c2 색상)
           ctx.strokeStyle = c2; ctx.lineWidth = 4.2;
           ctx.beginPath(); ctx.moveTo(-3, -6); ctx.lineTo(3, -3); ctx.lineTo(1, 5); ctx.stroke();
-          // 기수 부츠
           ctx.strokeStyle = "#111"; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.moveTo(1, 4); ctx.lineTo(0, 9); ctx.stroke();
-          // 기수 상의/등 (c1 색상)
           ctx.fillStyle = c1; ctx.strokeStyle = h.bd; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.ellipse(1, -11, 7.5, 4.5, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-          // 기수 팔 (c2 색상)
           ctx.strokeStyle = c2; ctx.lineWidth = 3.2;
           ctx.beginPath(); ctx.moveTo(3, -11); ctx.lineTo(10, -7); ctx.lineTo(15, -7); ctx.stroke();
-          // 기수 얼굴 & 모자 (c1 색상 + 모자 챙)
           ctx.fillStyle = "#F5CBA7";
           ctx.beginPath(); ctx.arc(10, -14, 3.3, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = c1; ctx.strokeStyle = h.bd; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.arc(10, -15.2, 4.2, Math.PI, 0); ctx.fill(); ctx.stroke();
           ctx.beginPath(); ctx.moveTo(10, -15); ctx.lineTo(16.5, -14.2); ctx.stroke();
+
+          // 4. 안장(새들클로스) + 마번 숫자를 맨 마지막(최상단 레이어)에 그려 가림 방지
+          ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#222222"; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.roundRect(-13, -7, 25, 18, 3); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#111111"; ctx.font = "bold 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(String(h.no), -0.5, 2.2);
           ctx.restore();
         }}
+
 
         function drawFrame() {{
           const W = cv.width, H = cv.height;
