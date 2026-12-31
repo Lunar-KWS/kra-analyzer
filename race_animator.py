@@ -238,10 +238,10 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           const lbl = document.getElementById("distLabel");
           lbl.innerText = (prog >= 1) ? ("결승선 골인! (" + DATA.dist + "m)") : ("주행 지점: " + curDist + "m / " + DATA.dist + "m");
 
-          const cx = W * 0.5, cy = H * 0.52;
-          const straightL = W * 0.46, halfS = straightL * 0.5;
-          const innerR = Math.min(H * 0.30, 132) - 18;
-          const outerR = innerR + 68;
+          const cx = W * 0.5, cy = H * 0.50;
+          const straightL = W * 0.44, halfS = straightL * 0.5;
+          const innerR = Math.min(H * 0.25, 110) - 16;
+          const outerR = innerR + 116;
 
           ctx.fillStyle = "#e6d5b8";
           ctx.beginPath();
@@ -289,9 +289,10 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
             const trackRatio = startRatio + mRatio * totalSweep;
 
             const inStretch = (mRatio > 0.72);
-            const baseLane = ((h.lane || 1) - 1) * 14;
-            const spreadOff = inStretch ? ((idx % 4) * 11 * ((mRatio - 0.72) / 0.28)) : 0;
-            const laneOff = Math.min(44, baseLane * (inStretch ? 0.4 : 1.0) + spreadOff);
+            const baseLane = ((h.lane || 1) - 1) * 24 + (idx % 2) * 10;
+            const spreadOff = inStretch ? ((idx % 5) * 20 * ((mRatio - 0.72) / 0.28)) : 0;
+            const laneOff = Math.min(94, baseLane * (inStretch ? 0.35 : 1.0) + spreadOff);
+
             const pos = getOvalPos(trackRatio, laneOff, isJeju, W, H);
             return {{ h, idx, pos }};
           }}).sort((a, b) => a.pos.y - b.pos.y);
