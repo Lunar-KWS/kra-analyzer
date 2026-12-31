@@ -7,7 +7,7 @@ import analyzer_core as ac
 from track_visualizer import build_track_zoom_html
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
-st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
+st.title("🏇 스탤리온 복병 경마분석기")
 
 MEET_MAP = {"서울 (토/일)": "1", "제주 (금/토)": "2", "부경 (금/일)": "3", "영천": "4"}
 TRACK_LIST = ["건조", "양호", "다습", "포화", "불량"]
