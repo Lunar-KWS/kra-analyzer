@@ -15,13 +15,15 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
             if not rows:
                 continue
             for x in rows:
-                d_s = str(x.get("trDate", "") or x.get("rcDate", "") or x.get("exmnDate", ""))
+                d_s = str(x.get("trainDate", "") or x.get("trDate", "") or x.get("rcDate", ""))
                 if not d_s or d_s >= rc_date_str:
+                    continue
+                if str(x.get("passFlag", "")).strip() == "불합격":
                     continue
                 nm = str(x.get("hrName", "")).strip()
                 hno = str(x.get("hrNo", "")).strip().lstrip("0")
-                prev_nm_d = str(trial_map.get(nm, {}).get("trDate", "") or trial_map.get(nm, {}).get("rcDate", ""))
-                prev_hno_d = str(trial_map.get(hno, {}).get("trDate", "") or trial_map.get(hno, {}).get("rcDate", ""))
+                prev_nm_d = str(trial_map.get(nm, {}).get("trainDate", "") or trial_map.get(nm, {}).get("trDate", "") or trial_map.get(nm, {}).get("rcDate", ""))
+                prev_hno_d = str(trial_map.get(hno, {}).get("trainDate", "") or trial_map.get(hno, {}).get("trDate", "") or trial_map.get(hno, {}).get("rcDate", ""))
                 if nm and (nm not in trial_map or d_s > prev_nm_d):
                     trial_map[nm] = x
                 if hno and (hno not in trial_map or d_s > prev_hno_d):
