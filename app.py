@@ -53,6 +53,32 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
             is_past_replay = bool(entries)
 
+        # ★ 당일 출전취소·제외 및 기수변경 실시간 반영
+        if not is_past_replay:
+            chg_list = []
+            for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
+                res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={MEET}&rc_date={RC_DATE}")
+                if res_c:
+                    chg_list.extend(res_c)
+                    break
+            for chg in chg_list:
+                c_rc = ac.parse_int_safe(chg.get("rcNo", 0))
+                c_no = ac.parse_int_safe(chg.get("chulNo", 0))
+                c_nm = str(chg.get("hrName", "")).strip()
+                c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
+                after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
+                for ent in entries:
+                    if ac.parse_int_safe(ent.get("rcNo", 0)) == c_rc and (
+                        (c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)
+                    ):
+                        if any(k in c_type for k in ("취소", "제외")):
+                            ent["ordBigo"] = c_type
+                        elif "기수" in c_type and after_val:
+                            ent["jkName"] = after_val.split("(")[0].strip()
+                            if chg.get("wgBudam"):
+                                ent["wgBudam"] = chg.get("wgBudam")
+
+
         if not entries:
             st.error(f"❌ [{MEET_NAME}] {RC_DATE} 경주 데이터가 없습니다. 날짜를 확인해 주세요.")
             st.stop()
