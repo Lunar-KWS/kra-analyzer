@@ -13,14 +13,16 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
 def fetch(path, q):
     host = "apis." + "data.go.kr"
-    r = requests.get(f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json", headers=HEADERS)
-    if r.status_code == 200:
+    url = f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json"
+    for _ in range(2):
         try:
-            it = r.json()['response']['body']['items']
-            d = it.get('item', []) if it else []
-            return d if isinstance(d, list) else [d]
+            r = requests.get(url, headers=HEADERS, timeout=12)
+            if r.status_code == 200:
+                it = r.json()['response']['body']['items']
+                d = it.get('item', []) if it else []
+                return d if isinstance(d, list) else [d]
         except Exception:
-            return []
+            continue
     return []
 
 def parse_wg_num(wg_str):
