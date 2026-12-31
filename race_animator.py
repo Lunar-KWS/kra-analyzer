@@ -22,7 +22,7 @@ CAP_STYLES = {
 
 def build_race_animation_html(horses, meet="1", target_dist=1200):
     dist = max(800, int(target_dist))
-    steps = list(range(0, dist + 1, 100))
+    steps = list(range(0, dist + 1, 50))
     if steps[-1] != dist:
         steps.append(dist)
 
@@ -182,7 +182,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
 
         function drawFrame() {{
           const W = cv.width, H = cv.height;
-          const W = cv.width, H = cv.height;
           ctx.clearRect(0, 0, W, H);
           const padL = 45, padR = 55, trackW = W - padL - padR;
           const curDist = Math.round(prog * DATA.dist);
@@ -191,7 +190,7 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
 
           ctx.fillStyle = "#dcedc8";
           ctx.fillRect(padL, 28, trackW, H - 44);
-          for (let m = 0; m <= DATA.dist; m += 100) {{
+          for (let m = 0; m <= DATA.dist; m += 50) {{
             const gx = padL + (m / DATA.dist) * trackW;
             ctx.strokeStyle = (m === DATA.dist) ? "#e53935" : "rgba(85,139,47,0.28)";
             ctx.lineWidth = (m === DATA.dist) ? 3 : 1;
