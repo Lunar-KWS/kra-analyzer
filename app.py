@@ -283,6 +283,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
                 st.components.v1.html(build_track_zoom_html(race_horses[sh_name], meet=MEET), height=230, scrolling=False)
                 st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
-                st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=MEET, target_dist=int(sh_name.split("(")[1].replace("m)", ""))), height=520, scrolling=False)
+                                st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=MEET, target_dist=int(sh_name.split("(")[1].replace("m)", "")), rc_no=int(sh_name.split("경주")[0])), height=435, scrolling=False)
+
 
 
