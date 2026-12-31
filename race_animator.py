@@ -51,24 +51,29 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
             if m == 0:
                 gap = 0.0
             elif m <= 200:
-                gap = ((s1 - s1_base) * 8.0 + (no * 0.25)) * (m / 200.0)
+                # 초반 S1F 순발력 차이 확대 (선행마 치고 나감)
+                gap = ((s1 - s1_base) * 24.0 + (no * 0.6)) * (m / 200.0)
             elif rem > 600:
+                # 중반 3코너 순위(c3_ord) 반영
                 mid_ratio = (m - 200) / max(100, (dist - 800))
-                early_g = (s1 - s1_base) * 8.0 + (no * 0.25)
-                mid_g = (c3_ord - 1.0) * 2.2
+                early_g = (s1 - s1_base) * 24.0 + (no * 0.6)
+                mid_g = (c3_ord - 1.0) * 5.5
                 gap = early_g * (1 - mid_ratio) + mid_g * mid_ratio
             elif rem > 200:
+                # G3F 구간 (600m -> 200m) 추입마 스퍼트 시작
                 sp_ratio = (600 - rem) / 400.0
-                mid_g = (c3_ord - 1.0) * 2.2
-                g3_g = mid_g + (g3 - g3_base) * 4.5
+                mid_g = (c3_ord - 1.0) * 5.5
+                g3_g = mid_g + (g3 - g3_base) * 14.0
                 gap = mid_g * (1 - sp_ratio) + g3_g * sp_ratio
             else:
+                # 마지막 200m G1F & 최종 예상순위 수렴 (확연한 착차 표현)
                 f_ratio = (200 - rem) / 200.0
-                mid_g = (c3_ord - 1.0) * 2.2
-                g3_g = mid_g + (g3 - g3_base) * 4.5
-                final_g = fin_rank * 2.1 + (g1 - g1_base) * 2.0
+                mid_g = (c3_ord - 1.0) * 5.5
+                g3_g = mid_g + (g3 - g3_base) * 14.0
+                final_g = fin_rank * 5.2 + (g1 - g1_base) * 6.0
                 gap = g3_g * (1 - f_ratio) + final_g * f_ratio
             gaps.append(round(gap, 2))
+
 
         st_c = CAP_STYLES.get(no, CAP_STYLES[1])
         sim_data.append({"no": no, "gaps": gaps, "bg": st_c["bg"], "bg2": st_c["bg2"], "fg": st_c["fg"], "bd": st_c["bd"]})
