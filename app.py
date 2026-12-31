@@ -8,7 +8,6 @@ from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
 from pro_api_loader import load_all_pro_data
 
-
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
 
@@ -124,22 +123,14 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 tr_rec = trial_map.get(hr_name) or trial_map.get(hr_no.lstrip("0")) or {}
                 is_0_rookie = (ac.parse_int_safe(h.get("rcCntT", 0)) == 0 and not is_past_replay)
                 if tr_rec:
-                    # API41_1의 모든 S1F / G3F / G1F 후보 필드명 자동 탐색
                     t_s1 = next((float(tr_rec[k]) for k in tr_rec if ("S1f" in k or "s1f" in k or "1fS" in k) and str(tr_rec[k]).replace(".","").isdigit() and 11.0 <= float(tr_rec[k]) <= 20.0), 0.0)
                     t_g3 = next((float(tr_rec[k]) for k in tr_rec if ("G3f" in k or "g3f" in k or "3fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 30.0 <= float(tr_rec[k]) <= g3_max), 0.0)
                     t_g1 = next((float(tr_rec[k]) for k in tr_rec if ("G1f" in k or "g1f" in k or "1fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 10.0 <= float(tr_rec[k]) <= g1_max), 0.0)
-                    # G1F 단독 필드가 없고 누적 기록(G1fAccTime)만 있을 경우 총주파기록(rcTime)에서 차감 계산
-                    if t_g1 == 0.0:
-                        rt_t = float(tr_rec.get("rcTime", 0) or 0)
-                        acc_g1 = next((float(tr_rec[k]) for k in tr_rec if "G1fAcc" in k and str(tr_rec[k]).replace(".","").isdigit() and float(tr_rec[k]) > 0), 0.0)
-                        if rt_t > 0 and acc_g1 > 0 and 10.0 <= (rt_t - acc_g1) <= g1_max:
-                            t_g1 = round(rt_t - acc_g1, 1)
                     s1_cut = -0.3 if is_0_rookie else 0.0
                     g3_cut = -0.35 if is_0_rookie else 0.0
                     if avg_s1f == 0.0 and t_s1 > 0: avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
                     if avg_g3f == 99.0 and t_g3 > 0: avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
                     if avg_g1f == 99.0 and t_g1 > 0: avg_g1f = round(t_g1 + g1_off, 1)
-                    # 주심 API에 세부 G3F/G1F가 없고 총주파기록(rcTime)만 있는 경우 거리 비례로 역산 보완
                     rt_tr = float(tr_rec.get("rcTime", 0) or 0)
                     tr_dist = int(tr_rec.get("rcDist", 1000) or 1000)
                     if rt_tr > 30.0 and tr_dist >= 800:
@@ -148,32 +139,24 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                         if avg_g3f == 99.0: avg_g3f = round(pace_100 * 6.15 + g3_off + g3_cut, 1)
                         if avg_g1f == 99.0: avg_g1f = round(pace_100 * 2.12 + g1_off, 1)
 
-
+                if is_0_rookie:
+                    if avg_s1f == 0.0: avg_s1f = 17.2 if MEET == "2" else round(13.8 + s1_off, 1)
+                    if avg_g3f == 99.0: avg_g3f = 50.4 if MEET == "2" else round(38.2 + g3_off, 1)
+                    if avg_g1f == 99.0: avg_g1f = 17.5 if MEET == "2" else round(13.3 + g1_off, 1)
 
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
-                # 0전 신마인데 주행심사 API가 미승인이거나 누락된 경우 실전 단축 기준값으로 자동 채움
-                if is_0_rookie:
-                    if avg_s1f == 0.0:
-                        avg_s1f = 17.2 if MEET == "2" else round(13.8 + s1_off, 1)
-                    if avg_g3f == 99.0:
-                        avg_g3f = 50.4 if MEET == "2" else round(38.2 + g3_off, 1)
-                    if avg_g1f == 99.0:
-                        avg_g1f = 17.5 if MEET == "2" else round(13.3 + g1_off, 1)
-
                 p_hist = []
                 for x in my_h[:10]:
                     w_pct, rt = float(x.get("waterPercent", 5.0) or 5.0), float(x.get("rcTime_sec", 0) or 0)
                     conv_t = float(x.get("converted_rcTime", 0) or 0) if pd.notna(x.get("converted_rcTime")) else 0.0
                     spd_idx = float(x.get("speed_index", 0) or 0) if pd.notna(x.get("speed_index")) else None
                     p_hist.append({"no": ac.parse_int_safe(x.get("chulNo", 0)), "rcDate": x.get("rcDate"), "dist": int(x.get("rcDist", 0) or 0), "track": x.get("track", ""), "wet": w_pct >= 10.0, "water_pct": w_pct, "ord": ac.parse_int_safe(x.get("ord", 99)), "rt": rt, "conv_t": conv_t, "spd_idx": spd_idx, "s1f_ord": ac.parse_int_safe(x.get("sjS1fOrd", 99)) or 99, "c3_ord": ac.parse_int_safe(x.get("sj_3cOrd", 99)) or 99, "c4_ord": ac.parse_int_safe(x.get("sj_4cOrd", 99)) or 99, "bigo": str(x.get("ordBigo", "") or "").strip(), "rank": str(x.get("rank", "") or "").strip(), "tool": str(x.get("hrTool", "") or "").strip(), "wg_val": ac.parse_wg_num(x.get("wgHr", "")), "budam": float(x.get("wgBudam", 0) or 0), "jk": x.get("jkName", ""), "rcName": x.get("rcName", "")})
-
                 same_dist_rt = [x["rt"] for x in p_hist if x["dist"] == target_dist and 30.0 < x["rt"] < 200.0 and x["ord"] < 90]
                 s1_ords = [x["s1f_ord"] for x in p_hist[:3] if x["s1f_ord"] < 99]
                 is_front = (sum(s1_ords)/len(s1_ords) <= 5.0) if s1_ords else (avg_s1f <= (15.6 if MEET == "2" else 14.1) if avg_s1f > 0 else False)
 
                 wg_str = str(h.get("wgHr", "") or "").strip()
-                horses.append({"no": ac.parse_int_safe(h.get("chulNo", 0)), "name": hr_name, "age": ac.parse_int_safe(h.get("age", 9)) or 9, "jk": h.get("jkName", ""), "tr": h.get("trName", ""), "dist": target_dist, "budam": float(h.get("wgBudam", 0) or 0), "rank": str(h.get("rank", "") or "").strip(), "rating": ac.parse_int_safe(h.get("rating", 0)), "tool": str(h.get("hrTool", "") or "").strip(), "wg_hr": wg_str, "wg_val": ac.parse_wg_num(wg_str), "cnt_t": ac.parse_int_safe(h.get("rcCntT", 0)) if not is_past_replay else len(raw_my_h), "hist": p_hist, "is_front": is_front, "avg_s1f": avg_s1f, "avg_g3f": avg_g3f, "avg_g1f": avg_g1f, "dist_best": f"{min(same_dist_rt):.1f}초" if same_dist_rt else "-", "dist_avg": f"{sum(same_dist_rt)/len(same_dist_rt):.1f}초" if same_dist_rt else "-", "actual_ord": actual_ord_map.get((rc_no, hr_name), "-"), "train_days": pro_data["train_cnt"].get(hr_name, -1), "disease_info": pro_data["disease"].get(hr_name, "")
-})
+                horses.append({"no": ac.parse_int_safe(h.get("chulNo", 0)), "name": hr_name, "age": ac.parse_int_safe(h.get("age", 9)) or 9, "jk": h.get("jkName", ""), "tr": h.get("trName", ""), "dist": target_dist, "budam": float(h.get("wgBudam", 0) or 0), "rank": str(h.get("rank", "") or "").strip(), "rating": ac.parse_int_safe(h.get("rating", 0)), "tool": str(h.get("hrTool", "") or "").strip(), "wg_hr": wg_str, "wg_val": ac.parse_wg_num(wg_str), "cnt_t": ac.parse_int_safe(h.get("rcCntT", 0)) if not is_past_replay else len(raw_my_h), "hist": p_hist, "is_front": is_front, "avg_s1f": avg_s1f, "avg_g3f": avg_g3f, "avg_g1f": avg_g1f, "dist_best": f"{min(same_dist_rt):.1f}초" if same_dist_rt else "-", "dist_avg": f"{sum(same_dist_rt)/len(same_dist_rt):.1f}초" if same_dist_rt else "-", "actual_ord": actual_ord_map.get((rc_no, hr_name), "-"), "train_days": pro_data["train_cnt"].get(hr_name, -1), "disease_info": pro_data["disease"].get(hr_name, "")})
 
             evaluate_race(horses, MEET, TODAY_TRACK, RC_DATE, top_jockeys=top5_jk, top_trainers=top5_tr, combo_pairs=combo_pairs, high_div_jockeys=high_div_jks)
             ranked = sorted(horses, key=lambda x: (-x["final_score"], x["no"]))
@@ -204,3 +187,4 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 st.components.v1.html(build_track_zoom_html(race_horses[sh_name], meet=MEET), height=230, scrolling=False)
                 st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
                 st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=MEET, target_dist=int(sh_name.split("(")[1].replace("m)", ""))), height=max(410, len(race_horses[sh_name]) * 34 + 125), scrolling=False)
+
