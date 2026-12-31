@@ -204,12 +204,16 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             gap_1_3 = (ranked[0]["final_score"] - ranked[2]["final_score"]) if len(ranked) >= 3 else 0.0
             gap_2_4 = (ranked[1]["final_score"] - ranked[3]["final_score"]) if len(ranked) >= 4 else 0.0
 
-            if gap_1_3 >= 8.0 or gap_2_4 >= 7.5 or spread_1_6 >= 1.6:
+            gap_1_2 = (ranked[0]["final_score"] - ranked[1]["final_score"]) if len(ranked) >= 2 else 0.0
+            est_gap_1_3 = (ranked[2].get("est_time", 999.0) - ranked[0].get("est_time", 999.0)) if len(ranked) >= 3 else 0.0
+
+            if (gap_1_2 >= 6.0 and est_gap_1_3 >= 0.4) or (gap_1_3 >= 13.0 and est_gap_1_3 >= 0.5):
                 r_type = "유력"
-                r_badge = f"🎯 유력 경주 (상위권 기록·점수 우위 뚜렷 / 1~6위 편차 {spread_1_6:.2f}초)"
-            elif spread_1_6 <= 1.0 and gap_1_3 < 6.0:
+                r_badge = f"🎯 초강력 유력 경주 (1위 점수차 +{gap_1_2:.1f}점 / 기록우위 {est_gap_1_3:.2f}초)"
+            elif spread_1_6 <= 1.1 and gap_1_3 < 8.0:
                 r_type = "혼전"
                 r_badge = f"🔥 혼전 경주 (1~6위 예상기록 {spread_1_6:.2f}초 이내 초박빙 접전)"
+
             else:
                 r_type = "보통"
                 r_badge = f"⚖️ 일반 경주 (1~6위 예상기록 편차 {spread_1_6:.2f}초)"
