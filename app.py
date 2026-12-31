@@ -181,6 +181,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
         writer.close()
         st.success(f"✅ [{MEET_NAME}] {RC_DATE} 전체 {len(race_tables)}개 경주 분석 완료!")
+        st.caption(f"디버그: 주행심사 로드 {len(trial_map)}건 / 샘플키: {list(next(iter(trial_map.values())).keys()) if trial_map else '없음'}")
         st.download_button("📥 분석결과 엑셀 다운로드", data=excel_buf.getvalue(), file_name=f"{MEET_NAME}_분석_{RC_DATE}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
         tabs = st.tabs(list(race_tables.keys()))
