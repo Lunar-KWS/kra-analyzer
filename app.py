@@ -6,6 +6,7 @@ from rules import evaluate_race
 import analyzer_core as ac
 from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
+from pro_api_loader import load_all_pro_data
 
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
@@ -31,7 +32,8 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
         cached_dist, cached_tw = load_cached_baselines()
         hist_all = ac.load_1y_history(MEET, MEET_NAME)
-        trial_map = ac.load_trial_map(MEET, RC_DATE)
+        pro_data = load_all_pro_data(MEET, RC_DATE)
+        trial_map = pro_data["trial"]
 
         actual_ord_map = {}
         if is_past_date:
