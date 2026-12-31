@@ -87,6 +87,7 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           <button id="btnPlay" onclick="togglePlay()" style="padding:5px 12px;font-size:12px;font-weight:bold;border:none;border-radius:6px;background:#ff4b4b;color:#fff;cursor:pointer;">▶ 재생</button>
           <button onclick="resetSim()" style="padding:5px 10px;font-size:12px;font-weight:bold;border:1px solid #ccc;border-radius:6px;background:#f8f9fa;cursor:pointer;">↺ 처음</button>
           <button id="btnSpd" onclick="cycleSpd()" style="padding:5px 10px;font-size:12px;font-weight:bold;border:1px solid #ccc;border-radius:6px;background:#f8f9fa;cursor:pointer;">1.0x</button>
+          <button id="btnFull" onclick="openFullAnim()" style="padding:5px 10px;font-size:12px;font-weight:bold;border:none;border-radius:6px;background:#1976d2;color:#fff;cursor:pointer;">⛶ 전체화면</button>
         </div>
         <div id="distLabel" style="font-size:13px;font-weight:bold;color:#1b5e20;">출발 (0m / {dist}m)</div>
       </div>
@@ -220,5 +221,30 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           }});
         }}
         drawFrame();
-      </script>
-    </div>'''
+            function openFullAnim() {{
+      const pDoc = window.parent.document;
+      if (pDoc.getElementById("kra-anim-modal")) return;
+      const wrap = document.getElementById("btnPlay").closest("div").parentElement;
+      const origParent = wrap.parentElement;
+      const modal = pDoc.createElement("div");
+      modal.id = "kra-anim-modal";
+      modal.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,0.92);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px;";
+      const closeBtn = pDoc.createElement("button");
+      closeBtn.innerText = "✕ 닫기";
+      closeBtn.style.cssText = "position:fixed;top:14px;right:14px;z-index:1000000;background:#ff4b4b;color:#fff;border:none;border-radius:8px;padding:9px 15px;font-size:14px;font-weight:bold;cursor:pointer;";
+      const box = pDoc.createElement("div");
+      box.style.cssText = "width:98vw;max-width:1200px;max-height:92vh;overflow:auto;background:#fff;border-radius:10px;";
+      box.appendChild(wrap);
+      modal.appendChild(closeBtn);
+      modal.appendChild(box);
+      pDoc.body.appendChild(modal);
+      document.getElementById("btnFull").style.display = "none";
+      closeBtn.onclick = () => {{
+        document.getElementById("btnFull").style.display = "inline-block";
+        origParent.appendChild(wrap);
+        modal.remove();
+      }};
+    }}
+    drawFrame();
+  </script>
+</div>'''
