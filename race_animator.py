@@ -187,7 +187,7 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
         function getOvalPos(ratio, laneOffset, isJeju, W, H) {{
           const cx = W * 0.5, cy = H * 0.52;
           const straightL = W * 0.46;
-          const baseR = Math.min(H * 0.30, 132) + laneOffset;
+          const baseR = Math.min(H * 0.25, 110) + laneOffset;
           const halfS = straightL * 0.5;
           const arcL = Math.PI * baseR;
           const totalL = straightL * 2 + arcL * 2;
