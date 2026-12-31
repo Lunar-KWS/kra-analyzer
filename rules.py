@@ -123,10 +123,12 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
 
         if dist == 1700 and 30.0 <= avg_g3 <= 38.0: sc += 6.0; rsn.append(f"1700m_G3F38초이내({avg_g3}:+6)")
 
-        if meet == "2" and 10.0 <= avg_g1 < 99.0:
-            if avg_g1 <= 15.2: sc += 7.0; rsn.append(f"제주막판G1F우승탄력({avg_g1}초:+7)")
-            elif avg_g1 >= 16.8: sc -= 6.0; rsn.append(f"제주막판G1F탄력저하({avg_g1}초:-6)")
-
+        if meet == "2":
+            if 10.0 <= avg_s1 <= 15.6 and hist and hist[0]["ord"] <= 3:
+                sc += 6.5; rsn.append(f"제주초반선행+직전입상우승패턴(+6.5)")
+            if 10.0 <= avg_g1 < 99.0:
+                if avg_g1 <= 14.5: sc += 5.0; rsn.append(f"제주막판G1F강세({avg_g1}초:+5)")
+                elif avg_g1 >= 16.6: sc -= 6.0; rsn.append(f"제주막판G1F탄력저하({avg_g1}초:-6)")
 
         if tr in top_trainers and jk in top_jockeys: sc += 4.0; rsn.append(f"TOP5마방({tr})+TOP5기수승부(+4)")
         elif tr_counts.get(tr, 0) >= 2 and jk in top_jockeys: sc += 3.0; rsn.append(f"다두출주마방({tr})주력기용(+3)")
