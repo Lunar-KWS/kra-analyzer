@@ -6,10 +6,13 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
     cutoff_45d = (dt_target - timedelta(days=45)).strftime("%Y%m%d")
 
     trial_map = {}
-    trial_endpoints = ["/B551015/API336/jejuTrialResult_1", "/B551015/API336/trialResult_1"] if str(meet) == "2" else ["/B551015/API20_1/trialDetailResult_1"]
+    trial_meet = "3" if str(meet) == "4" else str(meet)
+    dt_start_120d = (dt_target - timedelta(days=120)).strftime("%Y%m%d")
+    dt_end_1d = (dt_target - timedelta(days=1)).strftime("%Y%m%d")
+    trial_endpoints = ["/B551015/API336/jejuTrialResult_1", "/B551015/API336/trialResult_1"] if trial_meet == "2" else ["/B551015/API20_1/trialDetailResult_1"]
     for ep in trial_endpoints:
-        for p in range(1, 3):
-            rows = fetch(ep, f"pageNo={p}&numOfRows=500&meet={meet}")
+        for p in range(1, 5):
+            rows = fetch(ep, f"pageNo={p}&numOfRows=500&meet={trial_meet}&rc_date_fr={dt_start_120d}&rc_date_to={dt_end_1d}")
             if not rows:
                 break
             for x in rows:
