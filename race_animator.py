@@ -128,7 +128,7 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
         function loop(ts) {{
           if (!playing) return;
           const dt = (ts - lastTs) / 1000; lastTs = ts;
-          prog = Math.min(1, prog + dt * 0.11 * spd);
+          prog = Math.min(1, prog + dt * 0.055 * spd);
           document.getElementById("scrub").value = Math.round(prog * 1000);
           drawFrame();
           if (prog < 1) requestAnimationFrame(loop);
@@ -301,7 +301,7 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
             ctx.save();
             ctx.translate(pos.x, pos.y);
             if (pos.dirX < 0) ctx.scale(-1, 1);
-            drawHorseAndJockey(0, 0, h, prog * 95 + idx * 0.9);
+            drawHorseAndJockey(0, 0, h, prog * 55 + idx * 0.9);
             if (pos.dirX < 0) {{
               ctx.scale(-1, 1);
               ctx.fillStyle = "#FFF59D"; ctx.strokeStyle = "#222222"; ctx.lineWidth = 1.5;
