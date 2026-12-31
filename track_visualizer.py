@@ -28,12 +28,14 @@ def _place_horses_on_band(horses, meet, stage, is_top_band):
 
     grid = [["" for _ in range(5)] for _ in range(4)]
     col_order = range(4, -1, -1) if go_right else range(5)
-    for h in sorted(horses, key=lambda x: -x["no"]):
+    for h in sorted(horses, key=lambda x: (x.get("lane_num", 1), x["no"])):
         no, c = h["no"], col_assign[h["no"]]
+        ln = h.get("lane_num", 1)
         if is_top_band:
-            pref = [3, 2, 1, 0] if no <= 3 else ([2, 1, 3, 0] if no <= 6 else ([1, 0, 2, 3] if no <= 9 else [0, 1, 2, 3]))
+            pref = [3, 2, 1, 0] if ln == 1 else ([2, 1, 3, 0] if ln == 2 else ([1, 0, 2, 3] if ln == 3 else [0, 1, 2, 3]))
         else:
             pref = [0, 1, 2, 3] if no <= 3 else ([1, 2, 0, 3] if no <= 6 else ([2, 3, 1, 0] if no <= 9 else [3, 2, 1, 0]))
+
         placed = False
         for r in pref:
             if grid[r][c] == "":
@@ -140,18 +142,26 @@ def build_track_png(horses, meet="1"):
     for y in range(224 * S, 338 * S, 12 * S):
         draw.line([(goal_x * S, y), (goal_x * S, y + 6 * S)], fill="#E00000", width=3 * S)
 
-    def draw_badge(x, y, val):
+    extra_map = {h["no"]: h.get("extra_m", 0.0) for h in horses}
+
+    def draw_badge(x, y, val, show_extra=False):
+        ex_m = extra_map.get(val, 0.0) if show_extra else 0.0
         bg, bd = ("#FFF2CC", "#D6B656") if val in top3_nos else (("#D9E1F2", "#6C8EBF") if val in dark_nos else ("#F5F5F5", "#BBBBBB"))
+        if ex_m >= 9.0:
+            bd = "#D9534F"
         draw.rounded_rectangle([x * S, y * S, (x + 36) * S, (y + 21) * S], radius=4 * S, fill=bg, outline=bd, width=2 * S)
         txt = str(val)
         tx = (x + (13 if len(txt) == 1 else 9)) * S
         draw.text((tx, (y + 3) * S), txt, fill="#111111", font=font_s)
+        if ex_m >= 9.0:
+            draw.text(((x + 21) * S, (y - 6) * S), f"+{int(round(ex_m))}m", fill="#D9534F", font=font_s)
 
     top_start_x = 300 if is_jeju else 130
     for ri in range(4):
         for ci in range(5):
             if top_grid[ri][ci] != "":
-                draw_badge(top_start_x + ci * 50, 16 + ri * 24, top_grid[ri][ci])
+                draw_badge(top_start_x + ci * 50, 16 + ri * 24, top_grid[ri][ci], show_extra=True)
+
 
     bot_start_x = 260 if is_jeju else 185
     for ri in range(4):
