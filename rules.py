@@ -75,8 +75,7 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             if meet == "4": est_time += 2.0
             h["time_src"] = "제주신마구간환산(+1.5초)" if (is_rookie and meet == "2") else ("신마구간환산(+1.3초)" if is_rookie else "구간환산")
 
-        est_time += trial_bonus_sec
-
+        # [수정 후]
         est_time += trial_bonus_sec
         if rc_dist in (1700, 1800): est_time += 0.4
         if rc_dist in (1200, 1700) and no <= 5: est_time -= 0.5
@@ -90,8 +89,11 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
     mean_t = sum(all_est) / len(all_est) if all_est else 75.0
     std_t = math.sqrt(sum((t - mean_t) ** 2 for t in all_est) / len(all_est)) if len(all_est) > 1 else 1.0
 
+    # [수정 후]
+    s1f_fast_cut = 16.0 if meet == "2" else 13.9
     front_cnt = sum(1 for h in horses if h["is_front"])
-    fast_s1f_cnt = sum(1 for h in horses if 0 < h["adj_s1f"] <= 13.9)
+    fast_s1f_cnt = sum(1 for h in horses if 0 < h["adj_s1f"] <= s1f_fast_cut)
+
     valid_g3s = sorted([h["avg_g3f"] for h in horses if 30.0 <= h["avg_g3f"] < 99.0])
     valid_g1s = sorted([h["avg_g1f"] for h in horses if 10.0 <= h["avg_g1f"] < 99.0])
     g3_top2 = valid_g3s[min(1, len(valid_g3s) - 1)] if valid_g3s else 37.8
@@ -111,9 +113,10 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
         avg_g3, avg_g1 = h["avg_g3f"], h["avg_g1f"]
 
         # [페이스 밸런스] 백테스트 최고 성공률(85.7%) 단독선행 우대
+        # [수정 후]
         if h["is_front"]:
             if front_cnt == 1 and not (dist == 1700 and no == 1): sc += 8.0; rsn.append("나홀로단독선행버티기(+8)")
-            elif fast_s1f_cnt >= 5 and h["adj_s1f"] <= 13.9: sc -= 8.0; rsn.append("선행5두↑경합무너짐(-8)")
+            elif fast_s1f_cnt >= 5 and h["adj_s1f"] <= s1f_fast_cut: sc -= 8.0; rsn.append("선행5두↑경합무너짐(-8)")
             else: sc += 3.0; rsn.append("초반선두권선행(+3)")
         elif (front_cnt >= 4 or fast_s1f_cnt >= 4) and (avg_g3 <= g3_top2 and avg_g1 <= g1_top2):
             sc += 5.0; rsn.append("선행경합월등뒷심추입(+5)")
@@ -121,8 +124,9 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
         if dist == 1700 and 30.0 <= avg_g3 <= 38.0: sc += 6.0; rsn.append(f"1700m_G3F38초이내({avg_g3}:+6)")
 
         if meet == "2" and 10.0 <= avg_g1 < 99.0:
-            if avg_g1 <= 14.5: sc += 6.0; rsn.append(f"제주막판G1F강세({avg_g1}초:+6)")
-            elif avg_g1 >= 16.5: sc -= 6.0; rsn.append(f"제주막판G1F탄력저하({avg_g1}초:-6)")
+            if avg_g1 <= 15.2: sc += 7.0; rsn.append(f"제주막판G1F우승탄력({avg_g1}초:+7)")
+            elif avg_g1 >= 16.8: sc -= 6.0; rsn.append(f"제주막판G1F탄력저하({avg_g1}초:-6)")
+
 
         if tr in top_trainers and jk in top_jockeys: sc += 4.0; rsn.append(f"TOP5마방({tr})+TOP5기수승부(+4)")
         elif tr_counts.get(tr, 0) >= 2 and jk in top_jockeys: sc += 3.0; rsn.append(f"다두출주마방({tr})주력기용(+3)")
@@ -143,7 +147,10 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             elif 0 < days_gap <= 14: sc -= 4.0; rsn.append(f"2주연속강행군({days_gap}일:-4)")
 
             if abs(wg_diff) >= 10: sc -= 4.0; rsn.append(f"마체중급변({wg_diff:+d}kg:-4)")
-            if last["budam"] > 0 and (budam - last["budam"]) >= 5.0: sc -= 5.0; rsn.append(f"부중+{budam - last['budam']:.1f}kg증가(-5)")
+            # [수정 후]
+            budam_cut = 3.0 if meet == "2" else 5.0
+            if last["budam"] > 0 and (budam - last["budam"]) >= budam_cut: sc -= 5.0; rsn.append(f"부중+{budam - last['budam']:.1f}kg증가(-5)")
+
 
             # [실전 입상 검증] 백테스트 최고 핵심 지표 (+6점 상향)
             if last["ord"] <= 3: sc += 6.0; rsn.append(f"직전실전입상검증({last['ord']}착:+6)")
