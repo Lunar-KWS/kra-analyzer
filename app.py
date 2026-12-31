@@ -121,14 +121,22 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 tr_rec = trial_map.get(hr_name) or trial_map.get(hr_no.lstrip("0")) or {}
                 is_0_rookie = (ac.parse_int_safe(h.get("rcCntT", 0)) == 0 and not is_past_replay)
                 if tr_rec:
-                    t_s1 = float(tr_rec.get("s1fTime", 0) or tr_rec.get("seS1fAccTime", 0) or tr_rec.get("bu_1fSTime", 0) or tr_rec.get("jeS1fTime", 0) or 0)
-                    t_g3 = float(tr_rec.get("g3fTime", 0) or tr_rec.get("seG3fAccTime", 0) or tr_rec.get("bu_3fGTime", 0) or tr_rec.get("jeG3fTime", 0) or 0)
-                    t_g1 = float(tr_rec.get("g1fTime", 0) or tr_rec.get("bu_1fGTime", 0) or tr_rec.get("jeG1fTime", 0) or 0)
+                    # API41_1의 모든 S1F / G3F / G1F 후보 필드명 자동 탐색
+                    t_s1 = next((float(tr_rec[k]) for k in tr_rec if ("S1f" in k or "s1f" in k or "1fS" in k) and str(tr_rec[k]).replace(".","").isdigit() and 11.0 <= float(tr_rec[k]) <= 20.0), 0.0)
+                    t_g3 = next((float(tr_rec[k]) for k in tr_rec if ("G3f" in k or "g3f" in k or "3fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 30.0 <= float(tr_rec[k]) <= g3_max), 0.0)
+                    t_g1 = next((float(tr_rec[k]) for k in tr_rec if ("G1f" in k or "g1f" in k or "1fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 10.0 <= float(tr_rec[k]) <= g1_max), 0.0)
+                    # G1F 단독 필드가 없고 누적 기록(G1fAccTime)만 있을 경우 총주파기록(rcTime)에서 차감 계산
+                    if t_g1 == 0.0:
+                        rt_t = float(tr_rec.get("rcTime", 0) or 0)
+                        acc_g1 = next((float(tr_rec[k]) for k in tr_rec if "G1fAcc" in k and str(tr_rec[k]).replace(".","").isdigit() and float(tr_rec[k]) > 0), 0.0)
+                        if rt_t > 0 and acc_g1 > 0 and 10.0 <= (rt_t - acc_g1) <= g1_max:
+                            t_g1 = round(rt_t - acc_g1, 1)
                     s1_cut = -0.3 if is_0_rookie else 0.0
                     g3_cut = -0.35 if is_0_rookie else 0.0
-                    if avg_s1f == 0.0 and (11.0 <= t_s1 <= 20.0): avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
-                    if avg_g3f == 99.0 and (30.0 <= t_g3 <= g3_max): avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
-                    if avg_g1f == 99.0 and (10.0 <= t_g1 <= g1_max): avg_g1f = round(t_g1 + g1_off, 1)
+                    if avg_s1f == 0.0 and t_s1 > 0: avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
+                    if avg_g3f == 99.0 and t_g3 > 0: avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
+                    if avg_g1f == 99.0 and t_g1 > 0: avg_g1f = round(t_g1 + g1_off, 1)
+
 
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
                 p_hist = []
