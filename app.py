@@ -124,14 +124,15 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 real_cnt_t = len(raw_my_h) if is_past_replay else ac.parse_int_safe(h.get("rcCntT", 0))
                 is_0_rookie = (real_cnt_t == 0)
                 if tr_rec:
-                    t_s1 = next((float(tr_rec[k]) for k in tr_rec if ("S1f" in k or "s1f" in k or "1fS" in k) and str(tr_rec[k]).replace(".","").isdigit() and 11.0 <= float(tr_rec[k]) <= 20.0), 0.0)
-                    t_g3 = next((float(tr_rec[k]) for k in tr_rec if ("G3f" in k or "g3f" in k or "3fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 30.0 <= float(tr_rec[k]) <= g3_max), 0.0)
-                    t_g1 = next((float(tr_rec[k]) for k in tr_rec if ("G1f" in k or "g1f" in k or "1fG" in k) and str(tr_rec[k]).replace(".","").isdigit() and 10.0 <= float(tr_rec[k]) <= g1_max), 0.0)
+                    t_s1 = float(tr_rec.get("rcTimeS1f", 0) or 0)
+                    t_g3 = float(tr_rec.get("rcTimeG3f", 0) or 0)
+                    t_g1 = float(tr_rec.get("rcTimeG1f", 0) or 0)
                     s1_cut = -0.3 if is_0_rookie else 0.0
                     g3_cut = -0.35 if is_0_rookie else 0.0
-                    if avg_s1f == 0.0 and t_s1 > 0: avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
-                    if avg_g3f == 99.0 and t_g3 > 0: avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
-                    if avg_g1f == 99.0 and t_g1 > 0: avg_g1f = round(t_g1 + g1_off, 1)
+                    if avg_s1f == 0.0 and 11.0 <= t_s1 <= 20.0: avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
+                    if avg_g3f == 99.0 and 30.0 <= t_g3 <= g3_max: avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
+                    if avg_g1f == 99.0 and 10.0 <= t_g1 <= g1_max: avg_g1f = round(t_g1 + g1_off, 1)
+
                     raw_rt = str(tr_rec.get("rcTime", "") or "").strip()
                     rt_tr = (float(raw_rt.split(":")[0])*60 + float(raw_rt.split(":")[1])) if ":" in raw_rt else (float(raw_rt) if raw_rt.replace(".","").isdigit() else 0.0)
                     if rt_tr >= 400: rt_tr = int(rt_tr // 1000) * 60 + (rt_tr % 1000) / 10.0
