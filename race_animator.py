@@ -221,30 +221,21 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           }});
         }}
         drawFrame();
-            function openFullAnim() {{
-      const pDoc = window.parent.document;
-      if (pDoc.getElementById("kra-anim-modal")) return;
-      const wrap = document.getElementById("btnPlay").closest("div").parentElement;
-      const origParent = wrap.parentElement;
-      const modal = pDoc.createElement("div");
-      modal.id = "kra-anim-modal";
-      modal.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,0.92);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px;";
-      const closeBtn = pDoc.createElement("button");
-      closeBtn.innerText = "✕ 닫기";
-      closeBtn.style.cssText = "position:fixed;top:14px;right:14px;z-index:1000000;background:#ff4b4b;color:#fff;border:none;border-radius:8px;padding:9px 15px;font-size:14px;font-weight:bold;cursor:pointer;";
-      const box = pDoc.createElement("div");
-      box.style.cssText = "width:98vw;max-width:1200px;max-height:92vh;overflow:auto;background:#fff;border-radius:10px;";
-      box.appendChild(wrap);
-      modal.appendChild(closeBtn);
-      modal.appendChild(box);
-      pDoc.body.appendChild(modal);
-      document.getElementById("btnFull").style.display = "none";
-      closeBtn.onclick = () => {{
-        document.getElementById("btnFull").style.display = "inline-block";
-        origParent.appendChild(wrap);
-        modal.remove();
-      }};
-    }}
-    drawFrame();
-  </script>
-</div>'''
+        function openFullAnim() {{
+          const frame = window.frameElement;
+          if (!frame) return;
+          const origCss = frame.style.cssText;
+          frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;background:#fff;padding:12px;box-sizing:border-box;overflow:auto;";
+          const btnF = document.getElementById("btnFull");
+          btnF.innerText = "✕ 닫기";
+          btnF.style.background = "#333333";
+          btnF.onclick = () => {{
+            frame.style.cssText = origCss;
+            btnF.innerText = "⛶ 전체화면";
+            btnF.style.background = "#1976d2";
+            btnF.onclick = openFullAnim;
+          }};
+        }}
+        drawFrame();
+      </script>
+    </div>'''
