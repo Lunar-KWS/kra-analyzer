@@ -165,27 +165,42 @@ def build_track_png(horses, meet="1"):
 
 def build_track_zoom_html(horses, meet="1"):
     png_b64 = base64.b64encode(build_track_png(horses, meet=meet)).decode("utf-8")
-    return f'''<div id="box" style="width:100%;overflow:hidden;border:1px solid #e0e0e0;border-radius:10px;background:#fff;touch-action:none;">
-      <img id="pic" src="data:image/png;base64,{png_b64}" style="width:100%;height:auto;display:block;transform-origin:0 0;"/>
+    return f'''<div style="width:100%;border:1px solid #e0e0e0;border-radius:10px;background:#fff;overflow:hidden;position:relative;cursor:pointer;" onclick="openFull()">
+      <img src="data:image/png;base64,{png_b64}" style="width:100%;height:auto;display:block;"/>
+      <div style="position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:4px 8px;border-radius:6px;">🔍 터치하여 전체화면 확대</div>
     </div>
     <script>
-      const box=document.getElementById("box"), pic=document.getElementById("pic");
-      let sc=1, px=0, py=0, d0=0, x0=0, y0=0, drag=false;
-      const dist=(t)=>Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY);
-      const upd=()=>{{ pic.style.transform=`translate(${{px}}px,${{py}}px) scale(${{sc}})`; }};
-      box.addEventListener("touchstart",e=>{{
-        if(e.touches.length===2){{ d0=dist(e.touches); }}
-        else if(e.touches.length===1 && sc>1){{ drag=true; x0=e.touches[0].clientX-px; y0=e.touches[0].clientY-py; }}
-      }},{{passive:false}});
-      box.addEventListener("touchmove",e=>{{
-        e.preventDefault();
-        if(e.touches.length===2 && d0>0){{
-          const d1=dist(e.touches); sc=Math.min(4,Math.max(1,sc*(d1/d0))); d0=d1;
-          if(sc===1){{ px=0; py=0; }} upd();
-        }} else if(e.touches.length===1 && drag && sc>1){{
-          px=e.touches[0].clientX-x0; py=e.touches[0].clientY-y0; upd();
-        }}
-      }},{{passive:false}});
-      box.addEventListener("touchend",()=>{{ drag=false; }});
-      box.addEventListener("dblclick",()=>{{ sc=1; px=0; py=0; upd(); }});
+      function openFull() {{
+        const pDoc = window.parent.document;
+        if (pDoc.getElementById("kra-modal")) return;
+        const modal = pDoc.createElement("div");
+        modal.id = "kra-modal";
+        modal.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,0.92);display:flex;flex-direction:column;justify-content:center;align-items:center;touch-action:none;";
+        modal.innerHTML = `
+          <button id="kra-close" style="position:fixed;top:16px;right:16px;z-index:1000000;background:#ff4b4b;color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:bold;cursor:pointer;">✕ 닫기</button>
+          <div style="color:#ddd;font-size:12px;position:fixed;top:22px;left:16px;">두 손가락 확대/축소 · 드래그 이동</div>
+          <img id="kra-fpic" src="data:image/png;base64,{png_b64}" style="width:96vw;max-width:1100px;height:auto;background:#fff;border-radius:8px;transform-origin:center center;"/>
+        `;
+        pDoc.body.appendChild(modal);
+        const pic = pDoc.getElementById("kra-fpic");
+        let sc=1, px=0, py=0, d0=0, x0=0, y0=0, drag=false;
+        const dist=(t)=>Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY);
+        const upd=()=>{{ pic.style.transform=`translate(${{px}}px,${{py}}px) scale(${{sc}})`; }};
+        modal.addEventListener("touchstart",e=>{{
+          if(e.target.id==="kra-close") return;
+          if(e.touches.length===2){{ d0=dist(e.touches); }}
+          else if(e.touches.length===1 && sc>1){{ drag=true; x0=e.touches[0].clientX-px; y0=e.touches[0].clientY-py; }}
+        }},{{passive:false}});
+        modal.addEventListener("touchmove",e=>{{
+          e.preventDefault();
+          if(e.touches.length===2 && d0>0){{
+            const d1=dist(e.touches); sc=Math.min(4,Math.max(1,sc*(d1/d0))); d0=d1;
+            if(sc===1){{ px=0; py=0; }} upd();
+          }} else if(e.touches.length===1 && drag && sc>1){{
+            px=e.touches[0].clientX-x0; py=e.touches[0].clientY-y0; upd();
+          }}
+        }},{{passive:false}});
+        modal.addEventListener("touchend",()=>{{ drag=false; }});
+        pDoc.getElementById("kra-close").onclick = ()=> modal.remove();
+      }}
     </script>'''
