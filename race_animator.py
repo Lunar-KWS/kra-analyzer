@@ -221,12 +221,20 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
           const frame = window.frameElement;
           if (!frame) return;
           const origCss = frame.style.cssText;
-          frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;background:#fff;padding:12px;box-sizing:border-box;overflow:auto;";
+          frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;background:#fff;padding:10px 14px;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;justify-content:center;";
+          cv.style.width = "auto";
+          cv.style.maxWidth = "100%";
+          cv.style.maxHeight = "calc(100vh - 95px)";
+          cv.style.margin = "0 auto";
           const btnF = document.getElementById("btnFull");
           btnF.innerText = "✕ 닫기";
           btnF.style.background = "#333333";
           btnF.onclick = () => {{
             frame.style.cssText = origCss;
+            cv.style.width = "100%";
+            cv.style.maxWidth = "";
+            cv.style.maxHeight = "";
+            cv.style.margin = "";
             btnF.innerText = "⛶ 전체화면";
             btnF.style.background = "#1976d2";
             btnF.onclick = openFullAnim;
