@@ -11,10 +11,9 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
     trial_endpoints = ["/B551015/API336/jejuTrialResult_1", "/B551015/API336/trialResult_1"] if trial_meet == "2" else ["/B551015/API20_1/trialDetailResult_1"]
     for ep in trial_endpoints:
         for ym in months_4:
-            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&exmn_ym={ym}")
+            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&rc_month={ym}")
             if not rows:
                 continue
-
             for x in rows:
                 d_s = str(x.get("rcDate", ""))
                 if not d_s or d_s >= rc_date_str:
@@ -25,6 +24,7 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
                     trial_map[nm] = x
                 if hno and (hno not in trial_map or d_s > str(trial_map[hno].get("rcDate", ""))):
                     trial_map[hno] = x
+
         if trial_map:
             break
 
