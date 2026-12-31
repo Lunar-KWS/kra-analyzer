@@ -8,6 +8,7 @@ from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
 from pro_api_loader import load_all_pro_data
 
+
 st.set_page_config(page_title="KRA 경마 통합 분석기", page_icon="🏇", layout="wide")
 st.title("🏇 한국마사회 경마 통합 필승공식 & 복병 분석기")
 
