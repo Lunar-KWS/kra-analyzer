@@ -12,7 +12,8 @@ def load_all_pro_data(meet: str, rc_date_str: str) -> dict:
 
     for ep in trial_endpoints:
         for ym in months_4:
-            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&exmn_ym={ym}")
+            rows = fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}&exmn_ym={ym}") or fetch(ep, f"pageNo=1&numOfRows=500&meet={trial_meet}")
+
             if not rows:
                 continue
             for x in rows:
