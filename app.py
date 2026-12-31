@@ -118,7 +118,13 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         writer = pd.ExcelWriter(excel_buf, engine="openpyxl")
 
         for rc_no in rc_nos:
-            targets = [x for x in entries if int(x.get("rcNo", 0)) == rc_no and not ac.is_scratched(x)]
+            targets = [
+                x for x in entries
+                if int(x.get("rcNo", 0)) == rc_no
+                and not ac.is_scratched(x)
+                and not any(k in str(x.get("ordBigo", "")) for k in ("취소", "제외"))
+            ]
+
             if not targets: continue
             target_dist = int(targets[0].get("rcDist", 1200))
             conv_df = build_converted_records(raw_hist_df, target_dist=target_dist, min_samples=15, cached_dist_stats=cached_dist, cached_tw_stats=cached_tw)
