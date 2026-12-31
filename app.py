@@ -136,6 +136,15 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                     if avg_s1f == 0.0 and t_s1 > 0: avg_s1f = round(t_s1 + s1_off + s1_cut, 1)
                     if avg_g3f == 99.0 and t_g3 > 0: avg_g3f = round(t_g3 + g3_off + g3_cut, 1)
                     if avg_g1f == 99.0 and t_g1 > 0: avg_g1f = round(t_g1 + g1_off, 1)
+                    # 주심 API에 세부 G3F/G1F가 없고 총주파기록(rcTime)만 있는 경우 거리 비례로 역산 보완
+                    rt_tr = float(tr_rec.get("rcTime", 0) or 0)
+                    tr_dist = int(tr_rec.get("rcDist", 1000) or 1000)
+                    if rt_tr > 30.0 and tr_dist >= 800:
+                        pace_100 = rt_tr / (tr_dist / 100.0)
+                        if avg_s1f == 0.0: avg_s1f = round(pace_100 * 2.15 + s1_off + s1_cut, 1)
+                        if avg_g3f == 99.0: avg_g3f = round(pace_100 * 6.15 + g3_off + g3_cut, 1)
+                        if avg_g1f == 99.0: avg_g1f = round(pace_100 * 2.12 + g1_off, 1)
+
 
 
                 my_h = sorted([x for x in conv_records if (str(x.get("hrNo", "")).strip() == hr_no or str(x.get("hrName", "")).strip() == hr_name)], key=lambda x: str(x.get("rcDate", "")), reverse=True)
