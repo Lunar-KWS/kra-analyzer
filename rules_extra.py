@@ -83,4 +83,47 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
     if dis_info:
         sc -= 5.0; rsn.append(f"⚠️최근질병진료({dis_info}:-5)")
 
+    # 6. 경마장별 실제 트랙 제원 기반 2~3열 입체 전개 & 물리적 거리 손실(m) 계산
+    TRACK_FIRST_CORNER = {
+        ("1", 1000): 130, ("1", 1200): 330, ("1", 1300): 430, ("1", 1400): 530,
+        ("1", 1600): 200, ("1", 1700): 300, ("1", 1800): 400, ("1", 1900): 500, ("1", 2000): 500, ("1", 2300): 500,
+        ("3", 1000): 180, ("3", 1200): 250, ("3", 1300): 350, ("3", 1400): 450,
+        ("3", 1500): 550, ("3", 1600): 650, ("3", 1800): 250, ("3", 2000): 350, ("3", 2200): 400,
+        ("2", 800): 150,  ("2", 900): 220,  ("2", 1000): 300, ("2", 1110): 380,
+        ("2", 1200): 450, ("2", 1400): 200, ("2", 1610): 300, ("2", 1700): 380, ("2", 1800): 450,
+    }
+    valid_s1s = [x.get("adj_s1f", 0.0) for x in horses if 10.0 <= x.get("adj_s1f", 0.0) <= 20.0]
+    if valid_s1s and 10.0 <= avg_s1 <= 20.0:
+        first_c_dist = TRACK_FIRST_CORNER.get((str(meet), dist), 300)
+        req_gap = 0.15 if first_c_dist <= 200 else (0.10 if first_c_dist <= 350 else 0.06)
+        m_per_lane = 9.4 if dist >= 1600 else 4.7
+        straight_mult = 1.3 if str(meet) == "2" else 1.0
+
+        block_cnt = sum(
+            1 for x in horses
+            if x["no"] < h["no"] and 10.0 <= x.get("adj_s1f", 0.0) <= 20.0
+            and (avg_s1 - x["adj_s1f"]) > -req_gap
+            and abs(x["adj_s1f"] - avg_s1) < (req_gap + 0.08)
+        )
+        outer_slower = sum(
+            1 for x in horses
+            if x["no"] > h["no"] and 10.0 <= x.get("adj_s1f", 0.0) <= 20.0
+            and (x["adj_s1f"] - avg_s1) >= req_gap
+        )
+
+        extra_meters = round(block_cnt * m_per_lane, 1)
+        if h["no"] <= 3 and block_cnt == 0 and outer_slower >= 2:
+            b_val = round((4.5 if first_c_dist <= 200 else 3.0) * straight_mult, 1)
+            sc += b_val
+            rsn.append(f"1열최내측선점(코너{first_c_dist}m:+{b_val})")
+        elif block_cnt == 0 and h["no"] >= 7 and avg_s1 <= (min(valid_s1s) + 0.12):
+            b_val = round(2.5 * straight_mult, 1)
+            sc += b_val
+            rsn.append(f"외곽초반압도내측진입(+{b_val})")
+        elif extra_meters >= 9.0 and h["no"] >= 5:
+            p_val = round(-0.22 * extra_meters * straight_mult, 1)
+            sc += p_val
+            rsn.append(f"{block_cnt+1}열외곽손실(+{extra_meters}m:{p_val})")
+
     return sc, rsn
+
