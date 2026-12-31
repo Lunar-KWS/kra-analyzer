@@ -216,8 +216,8 @@ def build_race_animation_html(horses, meet="1", target_dist=1200):
         DATA.horses.forEach((h, idx) => {{
           const g0 = h.gaps[i0], g1 = h.gaps[i1];
           const m0 = i0 * stepDist, m1 = i1 * stepDist;
-          const d0 = Math.max(0, m0 - g0 * 1.6);
-          const d1 = Math.max(d0 + 4, m1 - g1 * 1.6);
+          const d0 = Math.max(0, m0 - g0 * 3.8);
+          const d1 = Math.max(d0 + 2, m1 - g1 * 3.8);
           const curHorseM = d0 + (d1 - d0) * t;
           const ly = 50 + idx * 33;
           ctx.strokeStyle = "rgba(255,255,255,0.65)";
