@@ -296,6 +296,52 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
     st.session_state["race_tables"] = race_tables
     st.session_state["race_horses"] = race_horses
 
+def rerun_single_race_cb(rc_num):
+    ctx = st.session_state.get("kra_ctx")
+    if not ctx:
+        return
+    new_ent = []
+    for p in range(1, 4):
+        c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
+        if not c:
+            break
+        new_ent.extend([x for x in c if str(x.get("rcDate")) == ctx["rc_date"] and int(x.get("rcNo", 0)) == rc_num])
+    if new_ent:
+        ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + new_ent
+
+    for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
+        res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
+        if res_c and isinstance(res_c, list):
+            for chg in res_c:
+                if isinstance(chg, dict) and ac.parse_int_safe(chg.get("rcNo", 0)) == rc_num:
+                    c_no = ac.parse_int_safe(chg.get("chulNo", 0))
+                    c_nm = str(chg.get("hrName", "")).strip()
+                    c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
+                    after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
+                    for ent in ctx["entries"]:
+                        if int(ent.get("rcNo", 0)) == rc_num and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
+                            if any(k in c_type for k in ("취소", "제외")):
+                                ent["ordBigo"] = c_type
+                            elif "기수" in c_type and after_val:
+                                ent["jkName"] = after_val.split("(")[0].strip()
+                                if chg.get("wgBudam"):
+                                    ent["wgBudam"] = chg.get("wgBudam")
+            break
+
+    new_sh, new_pack, new_h = analyze_single_race(rc_num, ctx)
+    if new_sh:
+        st.session_state["kra_ctx"] = ctx
+        st.session_state["race_tables"][new_sh] = new_pack
+        st.session_state["race_horses"][new_sh] = new_h
+        st.session_state["reanalyzed_msg"] = f"✅ {rc_num}경주 최신 데이터(기수변경·취소/제외) 반영 완료!"
+
+if "race_tables" in st.session_state and st.session_state["race_tables"]:
+    ctx = st.session_state["kra_ctx"]
+    race_tables = st.session_state["race_tables"]
+    race_horses = st.session_state["race_horses"]
+
+    if st.session_state.get("reanalyzed_msg"):
+        st.toast(st.session_state.pop("reanalyzed_msg"), icon="🔄")
 
     excel_buf = io.BytesIO()
     with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
@@ -310,63 +356,44 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
             return ["color: #D32F2F; font-weight: bold; background-color: #FFF5F5"] * len(row)
         return [""] * len(row)
 
-    tabs = st.tabs([f"{k} [{v[1]}]" for k, v in race_tables.items()])
-    for tab, (sh_name, orig_pack) in zip(tabs, race_tables.items()):
-        with tab:
-            rc_num = int(sh_name.split("경주")[0])
-            c_top1, c_top2 = st.columns([3, 1])
+    sh_keys = list(race_tables.keys())
+    sel_sh = st.radio(
+        "경주 선택",
+        sh_keys,
+        format_func=lambda k: f"{k} [{race_tables[k][1]}]",
+        horizontal=True,
+        key="selected_race_tab",
+        label_visibility="collapsed"
+    )
 
-            with c_top2:
-                if st.button(f"🔄 {rc_num}경주만 재분석", key=f"re_{rc_num}", use_container_width=True, help="기수변경·출전취소·제외 발생 시 이 경주만 1초 만에 재계산합니다"):
-                    with st.spinner(f"{rc_num}경주 최신 출마표·기수변경 조회 중..."):
-                        new_ent = []
-                        for p in range(1, 4):
-                            c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
-                            if not c: break
-                            new_ent.extend([x for x in c if str(x.get("rcDate")) == ctx['rc_date'] and int(x.get("rcNo", 0)) == rc_num])
-                        if new_ent:
-                            ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + new_ent
+    df_t, r_type, r_badge = race_tables[sel_sh]
+    cur_horses = race_horses[sel_sh]
+    rc_num = int(sel_sh.split("경주")[0])
 
-                        for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
-                            res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
-                            if res_c and isinstance(res_c, list):
-                                for chg in res_c:
-                                    if isinstance(chg, dict) and ac.parse_int_safe(chg.get("rcNo", 0)) == rc_num:
-                                        c_no = ac.parse_int_safe(chg.get("chulNo", 0))
-                                        c_nm = str(chg.get("hrName", "")).strip()
-                                        c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
-                                        after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
-                                        for ent in ctx["entries"]:
-                                            if int(ent.get("rcNo", 0)) == rc_num and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
-                                                if any(k in c_type for k in ("취소", "제외")): ent["ordBigo"] = c_type
-                                                elif "기수" in c_type and after_val:
-                                                    ent["jkName"] = after_val.split("(")[0].strip()
-                                                    if chg.get("wgBudam"): ent["wgBudam"] = chg.get("wgBudam")
-                                break
+    c_top1, c_top2 = st.columns([3, 1])
+    with c_top1:
+        if r_type == "유력":
+            st.success(r_badge)
+        elif r_type == "혼전":
+            st.error(r_badge)
+        else:
+            st.info(r_badge)
+    with c_top2:
+        st.button(
+            f"🔄 {rc_num}경주만 재분석",
+            key=f"re_{rc_num}",
+            use_container_width=True,
+            on_click=rerun_single_race_cb,
+            args=(rc_num,),
+            help="기수변경·출전취소·제외 발생 시 이 경주만 1초 만에 재계산합니다"
+        )
 
-                        new_sh, new_pack, new_h = analyze_single_race(rc_num, ctx)
-                        if new_sh:
-                            st.session_state["kra_ctx"] = ctx
-                            st.session_state["race_tables"][new_sh] = new_pack
-                            st.session_state["race_horses"][new_sh] = new_h
-                            st.toast(f"✅ {rc_num}경주 최신 데이터 반영 완료!", icon="🔄")
-
-            # 세션에서 가장 최신 상태의 해당 경주 데이터를 꺼내 즉시 렌더링 (st.rerun 불필요)
-            df_t, r_type, r_badge = st.session_state["race_tables"][sh_name]
-            cur_horses = st.session_state["race_horses"][sh_name]
-
-            with c_top1:
-                if r_type == "유력": st.success(r_badge)
-                elif r_type == "혼전": st.error(r_badge)
-                else: st.info(r_badge)
-
-            num_cols = [c for c in ("종합점수", "복병지수", "부중", "평균S1F", "평균G3F", "평균G1F") if c in df_t.columns]
-            styler = df_t.style.apply(highlight_upset_row, axis=1).format(
-                {c: (lambda v: f"{v:.1f}" if isinstance(v, (int, float)) else v) for c in num_cols}
-            )
-            st.dataframe(styler, use_container_width=True, hide_index=True)
-
-            st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
-            st.components.v1.html(build_track_zoom_html(cur_horses, meet=ctx["meet"]), height=230, scrolling=False)
-            st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
-            st.components.v1.html(build_race_animation_html(cur_horses, meet=ctx["meet"], target_dist=int(sh_name.split("(")[1].replace("m)", "")), rc_no=rc_num), height=435, scrolling=False)
+    num_cols = [c for c in ("종합점수", "복병지수", "부중", "평균S1F", "평균G3F", "평균G1F") if c in df_t.columns]
+    styler = df_t.style.apply(highlight_upset_row, axis=1).format(
+        {c: (lambda v: f"{v:.1f}" if isinstance(v, (int, float)) else v) for c in num_cols}
+    )
+    st.dataframe(styler, use_container_width=True, hide_index=True)
+    st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
+    st.components.v1.html(build_track_zoom_html(cur_horses, meet=ctx["meet"]), height=230, scrolling=False)
+    st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
+    st.components.v1.html(build_race_animation_html(cur_horses, meet=ctx["meet"], target_dist=int(sel_sh.split("(")[1].replace("m)", "")), rc_no=rc_num), height=435, scrolling=False)
