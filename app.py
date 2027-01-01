@@ -167,112 +167,120 @@ def analyze_single_race(rc_no, ctx):
     return sh_name, (pd.DataFrame(rows), r_type, r_badge), horses
 
 if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_width=True):
-    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 출마표 및 기초 데이터 수집 중..."):
-        is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
+    prog_bar = st.progress(0, text=f"⏳ [0%] [{MEET_NAME}] {RC_DATE} 출마표 조회 중...")
+    is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
 
-        # 1. 가장 먼저 출마표를 최우선으로 즉시 조회 (타임아웃 및 API 제한 방지)
-        entries = []
-        for p in range(1, 4):
-            c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
-            if not c: break
-            entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
+    # 1단계 (15%): 출마표 최우선 조회
+    entries = []
+    for p in range(1, 4):
+        c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
+        if not c: break
+        entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
 
-        cached_dist, cached_tw = load_cached_baselines()
-        hist_all = ac.load_1y_history(MEET, MEET_NAME)
+    prog_bar.progress(15, text="⏳ [15%] 1년 롤링 경주 성적 DB 로딩 중...")
+    cached_dist, cached_tw = load_cached_baselines()
+    hist_all = ac.load_1y_history(MEET, MEET_NAME)
 
-        is_past_replay = False
-        if not entries:
-            entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
-            is_past_replay = bool(entries)
+    is_past_replay = False
+    if not entries:
+        entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
+        is_past_replay = bool(entries)
 
-        if not entries:
-            st.error(f"❌ [{MEET_NAME}] {RC_DATE} 출마표 API 응답이 비어 있습니다. 잠시 후 다시 시도해 주세요.")
-            st.stop()
+    if not entries:
+        prog_bar.empty()
+        st.error(f"❌ [{MEET_NAME}] {RC_DATE} 출마표 API 응답이 비어 있습니다. 잠시 후 다시 시도해 주세요.")
+        st.stop()
 
-        pro_data = load_all_pro_data(MEET, RC_DATE)
-        trial_map = pro_data["trial"]
+    # 2단계 (35%): 주행심사·훈련·질병 정보 수집
+    prog_bar.progress(35, text="⏳ [35%] 주행심사·일별훈련·질병 이력 조회 중...")
+    pro_data = load_all_pro_data(MEET, RC_DATE)
+    trial_map = pro_data["trial"]
 
-        actual_ord_map = {}
-        if is_past_date:
-            for x in hist_all:
-                if str(x.get("rcDate")) == RC_DATE:
-                    o_val = ac.parse_int_safe(x.get("ord", 99))
-                    actual_ord_map[(ac.parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = f"{o_val}착" if o_val < 90 else "중지/제외"
-
-
-        # ★ 당일 출전취소·제외 및 기수변경 실시간 반영
-        if not is_past_replay:
-            chg_list = []
-            for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
-                res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={MEET}&rc_date={RC_DATE}")
-                if res_c and isinstance(res_c, list):
-                    chg_list.extend(res_c)
-                    break
-            for chg in chg_list:
-                if not isinstance(chg, dict): continue
-                c_rc = ac.parse_int_safe(chg.get("rcNo", 0))
-                c_no = ac.parse_int_safe(chg.get("chulNo", 0))
-                c_nm = str(chg.get("hrName", "")).strip()
-                c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
-                after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
-                for ent in entries:
-                    if ac.parse_int_safe(ent.get("rcNo", 0)) == c_rc and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
-                        if any(k in c_type for k in ("취소", "제외")):
-                            ent["ordBigo"] = c_type
-                        elif "기수" in c_type and after_val:
-                            ent["jkName"] = after_val.split("(")[0].strip()
-                            if chg.get("wgBudam"):
-                                ent["wgBudam"] = chg.get("wgBudam")
-
-        rc_nos = sorted(list(set(int(x.get("rcNo", 0)) for x in entries if int(x.get("rcNo", 0)) > 0)))
-        sec_all = []
-        for p in range(1, 15):
-            c = ac.fetch("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}")
-            if not c: break
-            sec_all.extend(c)
-        sec_map = {str(x.get("hrName", "")).strip(): x for x in sec_all if x.get("hrName")}
-        for x in sec_all:
-            if x.get("hrNo"): sec_map[str(x.get("hrNo")).strip().lstrip("0")] = x
-
-        hist_by_horse = {}
+    actual_ord_map = {}
+    if is_past_date:
         for x in hist_all:
-            if str(x.get("rcDate", "")) < RC_DATE:
-                nm, hno = str(x.get("hrName", "")).strip(), str(x.get("hrNo", "")).strip().lstrip("0")
-                if nm: hist_by_horse.setdefault(nm, []).append(x)
-                if hno: hist_by_horse.setdefault(hno, []).append(x)
+            if str(x.get("rcDate")) == RC_DATE:
+                o_val = ac.parse_int_safe(x.get("ord", 99))
+                actual_ord_map[(ac.parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = f"{o_val}착" if o_val < 90 else "중지/제외"
 
-        raw_hist_df = pd.DataFrame(hist_all)
-        if not raw_hist_df.empty:
-            raw_hist_df["meet"] = MEET_NAME
-            raw_hist_df = raw_hist_df[raw_hist_df["rcDate"].astype(str) < RC_DATE]
+    # 3단계 (50%): 당일 취소·제외 및 기수변경 반영
+    prog_bar.progress(50, text="⏳ [50%] 당일 출전취소·제외 및 기수변경 반영 중...")
+    if not is_past_replay:
+        chg_list = []
+        for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
+            res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={MEET}&rc_date={RC_DATE}")
+            if res_c and isinstance(res_c, list):
+                chg_list.extend(res_c)
+                break
+        for chg in chg_list:
+            if not isinstance(chg, dict): continue
+            c_rc = ac.parse_int_safe(chg.get("rcNo", 0))
+            c_no = ac.parse_int_safe(chg.get("chulNo", 0))
+            c_nm = str(chg.get("hrName", "")).strip()
+            c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
+            after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
+            for ent in entries:
+                if ac.parse_int_safe(ent.get("rcNo", 0)) == c_rc and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
+                    if any(k in c_type for k in ("취소", "제외")):
+                        ent["ordBigo"] = c_type
+                    elif "기수" in c_type and after_val:
+                        ent["jkName"] = after_val.split("(")[0].strip()
+                        if chg.get("wgBudam"):
+                            ent["wgBudam"] = chg.get("wgBudam")
 
-        ctx = {
-            "meet": MEET, "meet_name": MEET_NAME, "rc_date": RC_DATE, "today_track": TODAY_TRACK,
-            "entries": entries, "sec_map": sec_map, "hist_by_horse": hist_by_horse,
-            "raw_hist_df": raw_hist_df, "cached_dist": cached_dist, "cached_tw": cached_tw,
-            "trial_map": trial_map, "pro_data": pro_data, "actual_ord_map": actual_ord_map,
-            "top5_jk": ac.get_top5_people_2m(raw_hist_df, RC_DATE, "jkName", "기수", min_cnt=10),
-            "top5_tr": ac.get_top5_people_2m(raw_hist_df, RC_DATE, "trName", "조교사", min_cnt=10),
-            "combo_pairs": ac.get_combo_pairs(raw_hist_df, RC_DATE),
-            "high_div_jks": ac.get_high_div_jockeys(raw_hist_df, RC_DATE),
-            "is_past_date": is_past_date, "is_past_replay": is_past_replay,
-        }
+    # 4단계 (65%): 구간별 평균 기록 및 기수·조교사 통계 산출
+    prog_bar.progress(65, text="⏳ [65%] 구간 기록(S1F·G3F·G1F) 및 기수·조교사 통계 계산 중...")
+    rc_nos = sorted(list(set(int(x.get("rcNo", 0)) for x in entries if int(x.get("rcNo", 0)) > 0)))
+    sec_all = []
+    for p in range(1, 15):
+        c = ac.fetch("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}")
+        if not c: break
+        sec_all.extend(c)
+    sec_map = {str(x.get("hrName", "")).strip(): x for x in sec_all if x.get("hrName")}
+    for x in sec_all:
+        if x.get("hrNo"): sec_map[str(x.get("hrNo")).strip().lstrip("0")] = x
 
-        race_tables, race_horses = {}, {}
-        for rc_no in rc_nos:
-            sh_name, tbl_pack, h_list = analyze_single_race(rc_no, ctx)
-            if sh_name:
-                race_tables[sh_name] = tbl_pack
-                race_horses[sh_name] = h_list
+    hist_by_horse = {}
+    for x in hist_all:
+        if str(x.get("rcDate", "")) < RC_DATE:
+            nm, hno = str(x.get("hrName", "")).strip(), str(x.get("hrNo", "")).strip().lstrip("0")
+            if nm: hist_by_horse.setdefault(nm, []).append(x)
+            if hno: hist_by_horse.setdefault(hno, []).append(x)
 
-        st.session_state["kra_ctx"] = ctx
-        st.session_state["race_tables"] = race_tables
-        st.session_state["race_horses"] = race_horses
+    raw_hist_df = pd.DataFrame(hist_all)
+    if not raw_hist_df.empty:
+        raw_hist_df["meet"] = MEET_NAME
+        raw_hist_df = raw_hist_df[raw_hist_df["rcDate"].astype(str) < RC_DATE]
 
-if "race_tables" in st.session_state and st.session_state["race_tables"]:
-    ctx = st.session_state["kra_ctx"]
-    race_tables = st.session_state["race_tables"]
-    race_horses = st.session_state["race_horses"]
+    ctx = {
+        "meet": MEET, "meet_name": MEET_NAME, "rc_date": RC_DATE, "today_track": TODAY_TRACK,
+        "entries": entries, "sec_map": sec_map, "hist_by_horse": hist_by_horse,
+        "raw_hist_df": raw_hist_df, "cached_dist": cached_dist, "cached_tw": cached_tw,
+        "trial_map": trial_map, "pro_data": pro_data, "actual_ord_map": actual_ord_map,
+        "top5_jk": ac.get_top5_people_2m(raw_hist_df, RC_DATE, "jkName", "기수", min_cnt=10),
+        "top5_tr": ac.get_top5_people_2m(raw_hist_df, RC_DATE, "trName", "조교사", min_cnt=10),
+        "combo_pairs": ac.get_combo_pairs(raw_hist_df, RC_DATE),
+        "high_div_jks": ac.get_high_div_jockeys(raw_hist_df, RC_DATE),
+        "is_past_date": is_past_date, "is_past_replay": is_past_replay,
+    }
+
+    # 5단계 (70% ~ 98%): 경주별 순위·복병·트랙 전개 시뮬레이션
+    race_tables, race_horses = {}, {}
+    total_rc = max(1, len(rc_nos))
+    for i, rc_no in enumerate(rc_nos, start=1):
+        pct = 70 + int((i / total_rc) * 28)
+        prog_bar.progress(pct, text=f"⏳ [{pct}%] {rc_no}경주 / 총 {total_rc}경주 분석 및 전개도 생성 중...")
+        sh_name, tbl_pack, h_list = analyze_single_race(rc_no, ctx)
+        if sh_name:
+            race_tables[sh_name] = tbl_pack
+            race_horses[sh_name] = h_list
+
+    prog_bar.progress(100, text="✅ [100%] 전체 경주 분석 완료!")
+    prog_bar.empty()
+    st.session_state["kra_ctx"] = ctx
+    st.session_state["race_tables"] = race_tables
+    st.session_state["race_horses"] = race_horses
+
 
     excel_buf = io.BytesIO()
     with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
