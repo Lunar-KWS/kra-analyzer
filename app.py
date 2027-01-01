@@ -199,7 +199,15 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
     is_past_replay = False
     if not entries:
         entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
+        if not entries and is_past_date:
+            for res_ep in ("/B551015/API214_1/raceResult_1", "/B551015/API4_1/raceResult_1"):
+                r_old = ac.fetch(res_ep, f"pageNo=1&numOfRows=300&meet={MEET}&rc_date={RC_DATE}")
+                if r_old and isinstance(r_old, list):
+                    entries = [x for x in r_old if str(x.get("rcDate")) == RC_DATE]
+                    if entries:
+                        break
         is_past_replay = bool(entries)
+
 
     if not entries:
         prog_bar.empty()
