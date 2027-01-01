@@ -174,7 +174,17 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
       <script>
         const DATA = {payload};
         const cv = document.getElementById("raceCanvas"), ctx = cv.getContext("2d");
+        const HORSE_IMGS = {{}};
+        DATA.horses.forEach(h => {{
+          if (h.img) {{
+            const im = new Image();
+            im.src = h.img;
+            im.onload = () => drawFrame();
+            HORSE_IMGS[h.no] = im;
+          }}
+        }});
         let prog = 0, playing = false, spd = 1.0, camZoom = 1.0, lastTs = 0;
+
 
         function togglePlay() {{
           if (prog >= 1) prog = 0;
@@ -240,6 +250,15 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           const bob = playing ? Math.sin(phase) * 2.5 : 0;
           ctx.translate(x, y + bob);
           ctx.scale(scaleVal, scaleVal);
+          const gifIm = HORSE_IMGS[h.no];
+          if (gifIm && gifIm.complete && gifIm.naturalWidth > 0) {{
+            const tilt = playing ? Math.sin(phase) * 0.06 : 0;
+            ctx.rotate(tilt);
+            ctx.drawImage(gifIm, -46, -26, 92, 48);
+            ctx.restore();
+            return;
+          }}
+
           const stride = playing ? Math.sin(phase) : 0.7;
           const stride2 = playing ? Math.sin(phase + Math.PI * 0.82) : -0.5;
 
