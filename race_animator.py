@@ -126,7 +126,9 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             "bg2": st_c["bg2"],
             "fg": st_c["fg"],
             "bd": st_c["bd"],
+            "img": sprites.get(no, ""),
         })
+
 
     # 매 구간 선두(1등) 기준 상대 격차 정규화 (1등이 정확히 dist에 골인)
     for si in range(len(steps)):
