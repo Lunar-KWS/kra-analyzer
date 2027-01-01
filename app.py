@@ -158,10 +158,25 @@ def analyze_single_race(rc_no, ctx):
             dh = f"⚡주의복병({u_rsn})"
         else:
             dh = "-"
-        r = {"예상순위": idx, "종합점수": h["final_score"], "복병지수": u_sc}
+        r = {"예상순위": int(idx), "종합점수": round(float(h["final_score"]), 1), "복병지수": round(float(u_sc), 1)}
         if is_past_date: r["실제착순"] = h["actual_ord"]
-        r.update({"마번": h["no"], "마명": h["name"], "기수": h["jk"], "조교사": h["tr"], "부중": h["budam"], "각질": "선행/선입" if h["is_front"] else "추입/자유", "해당거리최고": h["dist_best"], "해당거리평균": h["dist_avg"], "평균S1F": h["adj_s1f"] if h["adj_s1f"] > 0 else "-", "평균G3F": h["avg_g3f"] if h["avg_g3f"] < 99 else "-", "평균G1F": h["avg_g1f"] if h["avg_g1f"] < 99 else "-", "채점상세": h["reason_str"], "복병구분": dh})
+        r.update({
+            "마번": int(h["no"]),
+            "마명": h["name"],
+            "기수": h["jk"],
+            "조교사": h["tr"],
+            "부중": round(float(h["budam"]), 1),
+            "각질": "선행/선입" if h["is_front"] else "추입/자유",
+            "해당거리최고": h["dist_best"],
+            "해당거리평균": h["dist_avg"],
+            "평균S1F": round(float(h["adj_s1f"]), 1) if h["adj_s1f"] > 0 else "-",
+            "평균G3F": round(float(h["avg_g3f"]), 1) if h["avg_g3f"] < 99 else "-",
+            "평균G1F": round(float(h["avg_g1f"]), 1) if h["avg_g1f"] < 99 else "-",
+            "채점상세": h["reason_str"],
+            "복병구분": dh,
+        })
         rows.append(r)
+
 
     sh_name = f"{rc_no}경주({target_dist}m)"
     return sh_name, (pd.DataFrame(rows), r_type, r_badge), horses
