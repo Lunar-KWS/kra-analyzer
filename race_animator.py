@@ -6,11 +6,15 @@ def _hex_to_rgb(hx):
     return tuple(int(hx[i:i+2], 16) for i in (0, 2, 4))
 
 def _build_gif_sprites(cap_styles):
-    """horse-jockey.gif의 모든 움직이는 프레임을 추출해 1~16번 공식 모자·안장색 및 마번 네모박스 합성"""
+    """horse-jockey.gif의 모든 프레임을 살려 배경 투명화 + 1~16번 공식 모자·안장색 변환 후 애니메이션 GIF로 저장"""
     sprites = {}
     try:
         gif = Image.open("horse-jockey.gif")
-        raw_frames = [fr.convert("RGBA") for fr in ImageSequence.Iterator(gif)]
+        durations = []
+        raw_frames = []
+        for fr in ImageSequence.Iterator(gif):
+            durations.append(fr.info.get("duration", 70))
+            raw_frames.append(fr.convert("RGBA"))
         if not raw_frames:
             return sprites
 
@@ -21,22 +25,19 @@ def _build_gif_sprites(cap_styles):
             bd_c = _hex_to_rgb(st["bd"])
             fg_c = _hex_to_rgb(st["fg"])
 
-            frame_urls = []
+            out_frames = []
             for fr in raw_frames:
                 img = fr.copy()
                 px = img.load()
                 for y in range(bh):
                     for x in range(bw):
                         r, g, b, a = px[x, y]
-                        # 1. 흰색 배경 투명화
                         if r > 235 and g > 235 and b > 235:
                             px[x, y] = (255, 255, 255, 0)
-                        # 2. 원본 GIF의 파란색 모자·안장 영역을 각 마번의 공식 모자색(줄무늬 포함)으로 치환
                         elif b > r + 35 and b > g + 25:
                             use_c = c2 if (st["bg2"] and (x // 4) % 2 == 1) else c1
                             px[x, y] = (use_c[0], use_c[1], use_c[2], 255)
 
-                # 3. 안장 중앙 위치에 마번색 둥근 네모박스 + 선명한 마번 숫자 합성
                 draw = ImageDraw.Draw(img)
                 sx, sy = int(bw * 0.46), int(bh * 0.42)
                 draw.rounded_rectangle([sx - 10, sy - 8, sx + 10, sy + 8], radius=3, fill=c1, outline=bd_c, width=1)
@@ -44,18 +45,19 @@ def _build_gif_sprites(cap_styles):
                     draw.rectangle([sx - 9, sy - 7, sx - 5, sy + 7], fill=c2)
                     draw.rectangle([sx + 5, sy - 7, sx + 9, sy + 7], fill=c2)
                 draw.text((sx - (5 if no >= 10 else 2), sy - 6), str(no), fill=fg_c)
+                out_frames.append(img)
 
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                frame_urls.append("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8"))
-            sprites[no] = frame_urls
+            buf = io.BytesIO()
+            out_frames[0].save(
+                buf, format="GIF", save_all=True, append_images=out_frames[1:],
+                duration=durations, loop=0, disposal=2
+            )
+            sprites[no] = "data:image/gif;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
     except Exception:
         pass
     return sprites
 
-
 # KRA 공식 출전 번호별 기수 모자·기수복·안장 색상 (1~16번, 11~16번 줄무늬 포함)
-
 CAP_STYLES = {
     1:  {"bg": "#FFFFFF", "bg2": None,      "fg": "#111111", "bd": "#444444"},
     2:  {"bg": "#FFEB00", "bg2": None,      "fg": "#111111", "bd": "#B5A600"},
@@ -79,7 +81,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
     sprites = _build_gif_sprites(CAP_STYLES)
     dist = max(800, int(target_dist))
     steps = list(range(0, dist + 1, 50))
-
     if steps[-1] != dist:
         steps.append(dist)
 
@@ -136,10 +137,8 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             "bg2": st_c["bg2"],
             "fg": st_c["fg"],
             "bd": st_c["bd"],
-            "imgs": sprites.get(no, []),
-
+            "img": sprites.get(no, ""),
         })
-
 
     # 매 구간 선두(1등) 기준 상대 격차 정규화 (1등이 정확히 dist에 골인)
     for si in range(len(steps)):
@@ -167,8 +166,11 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
         </div>
       </div>
 
-      <!-- 6:2 와이드 중계 화면 (960 x 320) -->
-      <canvas id="raceCanvas" width="960" height="320" style="width:100%;aspect-ratio:6/2;display:block;border-radius:8px;border:1px solid #cfd8dc;background:#dcedc8;"></canvas>
+      <!-- 6:2 와이드 중계 화면 (배경 Canvas + 실제 움직이는 GIF 경주마 레이어) -->
+      <div id="stageBox" style="position:relative;width:100%;aspect-ratio:6/2;border-radius:8px;overflow:hidden;border:1px solid #cfd8dc;background:#dcedc8;">
+        <canvas id="raceCanvas" width="960" height="320" style="width:100%;height:100%;display:block;"></canvas>
+        <div id="horseLayer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;"></div>
+      </div>
 
       <!-- 하단 경주거리 진행 바(Bar) -->
       <div style="margin-top:6px;">
@@ -185,20 +187,21 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
       <script>
         const DATA = {payload};
         const cv = document.getElementById("raceCanvas"), ctx = cv.getContext("2d");
-        const HORSE_IMGS = {{}};
+        const horseLayer = document.getElementById("horseLayer");
+        const HORSE_DOMS = {{}};
+
+        // 각 출주마별 실제 애니메이션 GIF <img> DOM 생성
         DATA.horses.forEach(h => {{
-          if (h.imgs && h.imgs.length > 0) {{
-            HORSE_IMGS[h.no] = h.imgs.map(src => {{
-              const im = new Image();
-              im.src = src;
-              im.onload = () => drawFrame();
-              return im;
-            }});
+          if (h.img) {{
+            const im = document.createElement("img");
+            im.src = h.img;
+            im.style.cssText = "position:absolute;transform:translate(-50%,-50%);pointer-events:none;will-change:left,top,width;";
+            horseLayer.appendChild(im);
+            HORSE_DOMS[h.no] = im;
           }}
         }});
 
         let prog = 0, playing = false, spd = 1.0, camZoom = 1.0, lastTs = 0;
-
 
         function togglePlay() {{
           if (prog >= 1) prog = 0;
@@ -228,7 +231,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           document.getElementById("btnPlay").innerText = "▶ 재생";
           drawFrame();
         }}
-        // 1.0x 기준 총 20초 (1 / 0.05 = 20.0초) 동안 진행 후 1등 결승선 통과 시 자동 종료
         function loop(ts) {{
           if (!playing) return;
           const dt = (ts - lastTs) / 1000; lastTs = ts;
@@ -251,39 +253,22 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
               ? `background:repeating-linear-gradient(90deg,${{h.bg}} 0px,${{h.bg}} 5px,${{h.bg2}} 5px,${{h.bg2}} 10px);`
               : `background:${{h.bg}};`;
             const badgeText = h.bg2 ? "background:rgba(255,255,255,0.88);padding:0 3px;border-radius:3px;" : "";
-            html += `<div style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border-radius:6px;border:2px solid ${{h.bd}};${{bgStyle}}color:${{h.fg}};font-weight:bold;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,0.15);" title="${{i+1}}위: ${{h.no}}번">
-              <span style="${{badgeText}}">${{h.no}}</span>
-            </div>`;
+            html += `<div style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border-radius:6px;border:2px solid ${{h.bd}};${{bgStyle}}color:${{h.fg}};font-weight:bold;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,0.15);" title="${{i+1}}위: ${{h.no}}번"><span style="${{badgeText}}">${{h.no}}</span></div>`;
           }});
           bar.innerHTML = html;
         }}
 
-        // 실제 경주마 질주 GIF 스타일 + 공식 모자색/줄무늬/기수복/안장 렌더링
         function drawHorseAndJockey(x, y, h, phase, scaleVal) {{
           ctx.save();
           const bob = playing ? Math.sin(phase) * 2.5 : 0;
           ctx.translate(x, y + bob);
           ctx.scale(scaleVal, scaleVal);
-          const frames = HORSE_IMGS[h.no];
-          if (frames && frames.length > 0) {{
-            const fIdx = playing ? (Math.floor(phase * 2.2) % frames.length) : 0;
-            const gifIm = frames[fIdx];
-            if (gifIm && gifIm.complete && gifIm.naturalWidth > 0) {{
-              ctx.drawImage(gifIm, -54, -28, 108, 54);
-              ctx.restore();
-              return;
-            }}
-          }}
-
-
           const stride = playing ? Math.sin(phase) : 0.7;
           const stride2 = playing ? Math.sin(phase + Math.PI * 0.82) : -0.5;
 
-          // 모래 위 발굽 그림자
           ctx.fillStyle = "rgba(62, 39, 35, 0.26)";
           ctx.beginPath(); ctx.ellipse(0, 18 - bob * 0.4, 25, 3.6, 0, 0, Math.PI * 2); ctx.fill();
 
-          // 1. 경주마 다리 4개 (역동적 질주 관절)
           ctx.lineCap = "round"; ctx.lineJoin = "round";
           ctx.strokeStyle = "#3E1F11"; ctx.lineWidth = 3.2;
           ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(-20 + stride2 * 10, 10); ctx.lineTo(-27 + stride2 * 14, 16); ctx.stroke();
@@ -293,7 +278,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.beginPath(); ctx.moveTo(-12, 2); ctx.lineTo(-16 + stride * 11, 10); ctx.lineTo(-23 + stride * 15, 17); ctx.stroke();
           ctx.beginPath(); ctx.moveTo(15, 2); ctx.lineTo(22 + stride2 * 11, 10); ctx.lineTo(29 + stride2 * 15, 16); ctx.stroke();
 
-          // 2. 흩날리는 꼬리 & 근육질 갈색 몸통 & 목·갈기·머리
           ctx.fillStyle = "#261209";
           ctx.beginPath(); ctx.moveTo(-17, -2); ctx.quadraticCurveTo(-30, -7 + bob, -34, 4); ctx.quadraticCurveTo(-24, 2, -17, 1); ctx.fill();
           ctx.fillStyle = "#733D22";
@@ -302,7 +286,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.strokeStyle = "#261209"; ctx.lineWidth = 2.6;
           ctx.beginPath(); ctx.moveTo(13, -4); ctx.lineTo(23, -14); ctx.stroke();
 
-          // 3. 안장(새들클로스: 번호별 공식 모자색 + 줄무늬 + 선명한 마번)
           const c1 = h.bg, c2 = h.bg2 || h.bg;
           ctx.save();
           ctx.beginPath(); ctx.roundRect(-12, -6.5, 22, 15, 3); ctx.clip();
@@ -320,13 +303,11 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.fillStyle = h.fg; ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillText(String(h.no), -1, 1.2);
 
-          // 4. 기수 (기수복 상의·바지에 번호별 공식 모자색 적용 + 검은 부츠)
           ctx.strokeStyle = c2; ctx.lineWidth = 4.2;
           ctx.beginPath(); ctx.moveTo(-2, -6); ctx.lineTo(4, -3); ctx.lineTo(2, 4); ctx.stroke();
           ctx.strokeStyle = "#1A1A1A"; ctx.lineWidth = 3.2;
           ctx.beginPath(); ctx.moveTo(2, 4); ctx.lineTo(1, 9); ctx.stroke();
 
-          // 기수복 상의
           ctx.fillStyle = c1; ctx.strokeStyle = h.bd; ctx.lineWidth = 1.1;
           ctx.beginPath(); ctx.ellipse(2, -11.5, 7.6, 4.4, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.strokeStyle = c2; ctx.lineWidth = 3.2;
@@ -334,7 +315,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.fillStyle = "#F5CBA7";
           ctx.beginPath(); ctx.arc(11, -14.5, 3.3, 0, Math.PI * 2); ctx.fill();
 
-          // 공식 기수 모자 (1~10번 단색 / 11~16번 세로 줄무늬)
           ctx.save();
           ctx.beginPath(); ctx.arc(11, -15.8, 4.8, Math.PI, 0); ctx.closePath();
           ctx.fillStyle = c1; ctx.fill();
@@ -362,7 +342,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           const i0 = Math.floor(fIdx), i1 = Math.min(maxIdx, i0 + 1), t = fIdx - i0;
           const stepDist = DATA.dist / maxIdx;
 
-          // 각 마필의 현재 주행거리(m) 계산 (1등이 prog=1일 때 정확히 DATA.dist 도달)
           const horseStates = DATA.horses.map((h, idx) => {{
             const g0 = h.gaps[i0], g1 = h.gaps[i1];
             const d0 = Math.max(0, i0 * stepDist - g0 * 3.4);
@@ -375,7 +354,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           const minM = Math.min(...horseStates.map(s => s.curM));
           const packSpanM = Math.max(28, leaderM - minM + 14);
 
-          // 상단 순위표 & 하단 진행 바 업데이트
           const sortedNow = [...horseStates].sort((a, b) => (b.curM - a.curM) || (a.h.no - b.h.no));
           updateTop5(sortedNow);
           const dispM = Math.min(DATA.dist, Math.round(leaderM));
@@ -384,12 +362,10 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             : `현재 통과 거리: ${{dispM}}m / ${{DATA.dist}}m`;
           document.getElementById("distBarFill").style.width = `${{Math.min(100, (leaderM / DATA.dist) * 100).toFixed(1)}}%`;
 
-          // 카메라 배율: 선두~후미 전 마필이 한 화면에 들어오도록 자동 조절 + 확대 버튼 반영
           const basePxPerM = Math.min(14.5, (W * 0.76) / packSpanM);
           const pxPerM = basePxPerM * camZoom;
           const leaderScreenX = W * 0.80;
 
-          // 1. 배경: 하늘 + 트랙 울타리 뒤 나무숲 (패럴랙스 스크롤)
           const skyGrad = ctx.createLinearGradient(0, 0, 0, 88);
           skyGrad.addColorStop(0, "#bbdefb"); skyGrad.addColorStop(1, "#e8f5e9");
           ctx.fillStyle = skyGrad;
@@ -408,7 +384,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             ctx.beginPath(); ctx.arc(tx + 34, 60, 14, 0, Math.PI * 2); ctx.fill();
           }}
 
-          // 2. 트랙 안쪽 백색 울타리
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 86, W, 5);
           ctx.strokeStyle = "#90a4ae"; ctx.lineWidth = 1;
@@ -421,7 +396,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             ctx.strokeRect(px, 84, 4, 14);
           }}
 
-          // 3. 모래 주로 (트랙 바깥 상공 3~4m에서 트랙 안쪽을 내려다보는 모래색 트랙)
           const sandGrad = ctx.createLinearGradient(0, 96, 0, H);
           sandGrad.addColorStop(0, "#d7be96");
           sandGrad.addColorStop(0.5, "#e6d2b0");
@@ -429,7 +403,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.fillStyle = sandGrad;
           ctx.fillRect(0, 96, W, H - 96);
 
-          // 100m 단위 거리 표식 + 결승선(GOAL)
           for (let m = 0; m <= DATA.dist; m += 100) {{
             const mx = leaderScreenX - (leaderM - m) * pxPerM;
             if (mx < -40 || mx > W + 40) continue;
@@ -452,7 +425,6 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           ctx.fillStyle = "rgba(255,255,255,0.75)";
           ctx.fillRect(0, H - 6, W, 6);
 
-          // 4. 경주마 렌더링 (상공 3~4m 원근 배치)
           const totalH = DATA.horses.length;
           const topY = 118, botY = H - 26;
           const renderOrder = horseStates.map((st, i) => {{
@@ -463,24 +435,33 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             return {{ ...st, hx, hy, scaleVal }};
           }}).sort((a, b) => a.hy - b.hy);
 
-          renderOrder.forEach(item => {{
-            drawHorseAndJockey(item.hx, item.hy, item.h, prog * 68 + item.idx * 0.9, item.scaleVal);
+          renderOrder.forEach((item, zIdx) => {{
+            const dom = HORSE_DOMS[item.h.no];
+            if (dom) {{
+              dom.style.left = ((item.hx / W) * 100).toFixed(2) + "%";
+              dom.style.top = ((item.hy / H) * 100).toFixed(2) + "%";
+              dom.style.width = ((11.5 * item.scaleVal)).toFixed(2) + "%";
+              dom.style.zIndex = String(10 + zIdx);
+            }} else {{
+              drawHorseAndJockey(item.hx, item.hy, item.h, prog * 68 + item.idx * 0.9, item.scaleVal);
+            }}
           }});
         }}
 
         function openFullAnim() {{
           const frame = window.frameElement;
+          const stage = document.getElementById("stageBox");
           if (!frame) return;
           const origCss = frame.style.cssText;
           frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:999999;background:#fff;padding:10px 14px;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;justify-content:center;";
-          cv.style.maxHeight = "calc(100vh - 115px)";
+          if (stage) stage.style.maxHeight = "calc(100vh - 115px)";
           drawFrame();
           const btnF = document.getElementById("btnFull");
           btnF.innerText = "✕ 닫기";
           btnF.style.background = "#333333";
           btnF.onclick = () => {{
             frame.style.cssText = origCss;
-            cv.style.maxHeight = "";
+            if (stage) stage.style.maxHeight = "";
             drawFrame();
             btnF.innerText = "⛶ 전체화면";
             btnF.style.background = "#1976d2";
