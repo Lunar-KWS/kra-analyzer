@@ -1,50 +1,58 @@
 import json, base64, io
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageSequence
 
 def _hex_to_rgb(hx):
     hx = hx.lstrip("#")
     return tuple(int(hx[i:i+2], 16) for i in (0, 2, 4))
 
 def _build_gif_sprites(cap_styles):
-    """horse_race.gif에서 경주마 스프라이트를 추출해 1~16번 공식 모자·안장색으로 변환"""
+    """horse-jockey.gif의 모든 움직이는 프레임을 추출해 1~16번 공식 모자·안장색 및 마번 네모박스 합성"""
     sprites = {}
     try:
-        gif = Image.open("horse_race.gif")
-        gif.seek(0)
-        rgba = gif.convert("RGBA")
-        w, h = rgba.size
-        # horse_race.gif 우측 하단 1번 말 영역 크롭 (약 42% x 46%)
-        crop_box = (int(w * 0.56), int(h * 0.52), w, h)
-        base_horse = rgba.crop(crop_box)
-        bw, bh = base_horse.size
+        gif = Image.open("horse-jockey.gif")
+        raw_frames = [fr.convert("RGBA") for fr in ImageSequence.Iterator(gif)]
+        if not raw_frames:
+            return sprites
 
+        bw, bh = raw_frames[0].size
         for no, st in cap_styles.items():
             c1 = _hex_to_rgb(st["bg"])
             c2 = _hex_to_rgb(st["bg2"]) if st["bg2"] else c1
-            img = base_horse.copy()
-            px = img.load()
-            for y in range(bh):
-                for x in range(bw):
-                    r, g, b, a = px[x, y]
-                    # 흰색 배경 투명화
-                    if r > 235 and g > 235 and b > 235:
-                        px[x, y] = (255, 255, 255, 0)
-                    # 원본 1번 말의 붉은색 모자·안장 영역을 해당 마번의 공식 모자색(줄무늬 포함)으로 변환
-                    elif r > 150 and g < 85 and b < 85:
-                        use_c = c2 if (st["bg2"] and (x // 4) % 2 == 1) else c1
-                        px[x, y] = (use_c[0], use_c[1], use_c[2], 255)
-            # 안장 위 선명한 마번 숫자 표기
-            draw = ImageDraw.Draw(img)
-            sx, sy = int(bw * 0.36), int(bh * 0.50)
-            draw.rounded_rectangle([sx - 8, sy - 7, sx + 9, sy + 7], radius=2, fill=c1, outline=_hex_to_rgb(st["bd"]), width=1)
-            draw.text((sx - (4 if no >= 10 else 2), sy - 5), str(no), fill=_hex_to_rgb(st["fg"]))
+            bd_c = _hex_to_rgb(st["bd"])
+            fg_c = _hex_to_rgb(st["fg"])
 
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
-            sprites[no] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
+            frame_urls = []
+            for fr in raw_frames:
+                img = fr.copy()
+                px = img.load()
+                for y in range(bh):
+                    for x in range(bw):
+                        r, g, b, a = px[x, y]
+                        # 1. 흰색 배경 투명화
+                        if r > 235 and g > 235 and b > 235:
+                            px[x, y] = (255, 255, 255, 0)
+                        # 2. 원본 GIF의 파란색 모자·안장 영역을 각 마번의 공식 모자색(줄무늬 포함)으로 치환
+                        elif b > r + 35 and b > g + 25:
+                            use_c = c2 if (st["bg2"] and (x // 4) % 2 == 1) else c1
+                            px[x, y] = (use_c[0], use_c[1], use_c[2], 255)
+
+                # 3. 안장 중앙 위치에 마번색 둥근 네모박스 + 선명한 마번 숫자 합성
+                draw = ImageDraw.Draw(img)
+                sx, sy = int(bw * 0.46), int(bh * 0.42)
+                draw.rounded_rectangle([sx - 10, sy - 8, sx + 10, sy + 8], radius=3, fill=c1, outline=bd_c, width=1)
+                if st["bg2"]:
+                    draw.rectangle([sx - 9, sy - 7, sx - 5, sy + 7], fill=c2)
+                    draw.rectangle([sx + 5, sy - 7, sx + 9, sy + 7], fill=c2)
+                draw.text((sx - (5 if no >= 10 else 2), sy - 6), str(no), fill=fg_c)
+
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                frame_urls.append("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8"))
+            sprites[no] = frame_urls
     except Exception:
         pass
     return sprites
+
 
 # KRA 공식 출전 번호별 기수 모자·기수복·안장 색상 (1~16번, 11~16번 줄무늬 포함)
 
@@ -128,7 +136,8 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             "bg2": st_c["bg2"],
             "fg": st_c["fg"],
             "bd": st_c["bd"],
-            "img": sprites.get(no, ""),
+            "imgs": sprites.get(no, []),
+
         })
 
 
@@ -178,13 +187,16 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
         const cv = document.getElementById("raceCanvas"), ctx = cv.getContext("2d");
         const HORSE_IMGS = {{}};
         DATA.horses.forEach(h => {{
-          if (h.img) {{
-            const im = new Image();
-            im.src = h.img;
-            im.onload = () => drawFrame();
-            HORSE_IMGS[h.no] = im;
+          if (h.imgs && h.imgs.length > 0) {{
+            HORSE_IMGS[h.no] = h.imgs.map(src => {{
+              const im = new Image();
+              im.src = src;
+              im.onload = () => drawFrame();
+              return im;
+            }});
           }}
         }});
+
         let prog = 0, playing = false, spd = 1.0, camZoom = 1.0, lastTs = 0;
 
 
@@ -252,14 +264,17 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
           const bob = playing ? Math.sin(phase) * 2.5 : 0;
           ctx.translate(x, y + bob);
           ctx.scale(scaleVal, scaleVal);
-          const gifIm = HORSE_IMGS[h.no];
-          if (gifIm && gifIm.complete && gifIm.naturalWidth > 0) {{
-            const tilt = playing ? Math.sin(phase) * 0.06 : 0;
-            ctx.rotate(tilt);
-            ctx.drawImage(gifIm, -46, -26, 92, 48);
-            ctx.restore();
-            return;
+          const frames = HORSE_IMGS[h.no];
+          if (frames && frames.length > 0) {{
+            const fIdx = playing ? (Math.floor(phase * 2.2) % frames.length) : 0;
+            const gifIm = frames[fIdx];
+            if (gifIm && gifIm.complete && gifIm.naturalWidth > 0) {{
+              ctx.drawImage(gifIm, -54, -28, 108, 54);
+              ctx.restore();
+              return;
+            }}
           }}
+
 
           const stride = playing ? Math.sin(phase) : 0.7;
           const stride2 = playing ? Math.sin(phase + Math.PI * 0.82) : -0.5;
