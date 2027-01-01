@@ -11,19 +11,25 @@ except Exception:
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
+import time
+
 def fetch(path, q):
     host = "apis." + "data.go.kr"
     url = f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json"
-    for _ in range(2):
+    for attempt in range(4):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=12)
+            r = requests.get(url, headers=HEADERS, timeout=20)
             if r.status_code == 200:
-                it = r.json()['response']['body']['items']
-                d = it.get('item', []) if it else []
-                return d if isinstance(d, list) else [d]
+                js = r.json()
+                if "response" in js:
+                    it = js['response']['body']['items']
+                    d = it.get('item', []) if it else []
+                    return d if isinstance(d, list) else [d]
         except Exception:
-            continue
+            pass
+        time.sleep(0.8 * (attempt + 1))
     return []
+
 
 def parse_wg_num(wg_str):
     m = re.match(r"(\d+)", str(wg_str or "").strip())
