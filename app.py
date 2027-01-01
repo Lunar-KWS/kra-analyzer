@@ -360,7 +360,12 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                 elif r_type == "혼전": st.error(r_badge)
                 else: st.info(r_badge)
 
-            st.dataframe(df_t.style.apply(highlight_upset_row, axis=1), use_container_width=True, hide_index=True)
+            num_cols = [c for c in ("종합점수", "복병지수", "부중", "평균S1F", "평균G3F", "평균G1F") if c in df_t.columns]
+            styler = df_t.style.apply(highlight_upset_row, axis=1).format(
+                {c: (lambda v: f"{v:.1f}" if isinstance(v, (int, float)) else v) for c in num_cols}
+            )
+            st.dataframe(styler, use_container_width=True, hide_index=True)
+
             st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
             st.components.v1.html(build_track_zoom_html(cur_horses, meet=ctx["meet"]), height=230, scrolling=False)
             st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
