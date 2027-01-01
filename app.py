@@ -167,10 +167,28 @@ def analyze_single_race(rc_no, ctx):
     return sh_name, (pd.DataFrame(rows), r_type, r_badge), horses
 
 if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_width=True):
-    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 전체 기초 데이터 수집 및 분석 중..."):
+    with st.spinner(f"[{MEET_NAME}] {RC_DATE} ({TODAY_TRACK}주로) 출마표 및 기초 데이터 수집 중..."):
         is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
+
+        # 1. 가장 먼저 출마표를 최우선으로 즉시 조회 (타임아웃 및 API 제한 방지)
+        entries = []
+        for p in range(1, 4):
+            c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
+            if not c: break
+            entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
+
         cached_dist, cached_tw = load_cached_baselines()
         hist_all = ac.load_1y_history(MEET, MEET_NAME)
+
+        is_past_replay = False
+        if not entries:
+            entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
+            is_past_replay = bool(entries)
+
+        if not entries:
+            st.error(f"❌ [{MEET_NAME}] {RC_DATE} 출마표 API 응답이 비어 있습니다. 잠시 후 다시 시도해 주세요.")
+            st.stop()
+
         pro_data = load_all_pro_data(MEET, RC_DATE)
         trial_map = pro_data["trial"]
 
@@ -181,20 +199,6 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                     o_val = ac.parse_int_safe(x.get("ord", 99))
                     actual_ord_map[(ac.parse_int_safe(x.get("rcNo", 0)), str(x.get("hrName", "")).strip())] = f"{o_val}착" if o_val < 90 else "중지/제외"
 
-        entries = []
-        for p in range(1, 4):
-            c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
-            if not c: break
-            entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
-
-        is_past_replay = False
-        if not entries:
-            entries = [x for x in hist_all if str(x.get("rcDate")) == RC_DATE]
-            is_past_replay = bool(entries)
-
-        if not entries:
-            st.error(f"❌ [{MEET_NAME}] {RC_DATE} 경주 데이터가 없습니다. 날짜를 확인해 주세요.")
-            st.stop()
 
         # ★ 당일 출전취소·제외 및 기수변경 실시간 반영
         if not is_past_replay:
