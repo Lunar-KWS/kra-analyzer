@@ -296,14 +296,11 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         return [""] * len(row)
 
     tabs = st.tabs([f"{k} [{v[1]}]" for k, v in race_tables.items()])
-    for tab, (sh_name, (df_t, r_type, r_badge)) in zip(tabs, race_tables.items()):
+    for tab, (sh_name, orig_pack) in zip(tabs, race_tables.items()):
         with tab:
             rc_num = int(sh_name.split("경주")[0])
             c_top1, c_top2 = st.columns([3, 1])
-            with c_top1:
-                if r_type == "유력": st.success(r_badge)
-                elif r_type == "혼전": st.error(r_badge)
-                else: st.info(r_badge)
+
             with c_top2:
                 if st.button(f"🔄 {rc_num}경주만 재분석", key=f"re_{rc_num}", use_container_width=True, help="기수변경·출전취소·제외 발생 시 이 경주만 1초 만에 재계산합니다"):
                     with st.spinner(f"{rc_num}경주 최신 출마표·기수변경 조회 중..."):
@@ -314,6 +311,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                             new_ent.extend([x for x in c if str(x.get("rcDate")) == ctx['rc_date'] and int(x.get("rcNo", 0)) == rc_num])
                         if new_ent:
                             ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + new_ent
+
                         for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
                             res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
                             if res_c and isinstance(res_c, list):
@@ -330,15 +328,25 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
                                                     ent["jkName"] = after_val.split("(")[0].strip()
                                                     if chg.get("wgBudam"): ent["wgBudam"] = chg.get("wgBudam")
                                 break
+
                         new_sh, new_pack, new_h = analyze_single_race(rc_num, ctx)
                         if new_sh:
+                            st.session_state["kra_ctx"] = ctx
                             st.session_state["race_tables"][new_sh] = new_pack
                             st.session_state["race_horses"][new_sh] = new_h
-                        st.rerun()
+                            st.toast(f"✅ {rc_num}경주 최신 데이터 반영 완료!", icon="🔄")
+
+            # 세션에서 가장 최신 상태의 해당 경주 데이터를 꺼내 즉시 렌더링 (st.rerun 불필요)
+            df_t, r_type, r_badge = st.session_state["race_tables"][sh_name]
+            cur_horses = st.session_state["race_horses"][sh_name]
+
+            with c_top1:
+                if r_type == "유력": st.success(r_badge)
+                elif r_type == "혼전": st.error(r_badge)
+                else: st.info(r_badge)
 
             st.dataframe(df_t.style.apply(highlight_upset_row, axis=1), use_container_width=True, hide_index=True)
             st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
-            st.components.v1.html(build_track_zoom_html(race_horses[sh_name], meet=ctx["meet"]), height=230, scrolling=False)
+            st.components.v1.html(build_track_zoom_html(cur_horses, meet=ctx["meet"]), height=230, scrolling=False)
             st.caption("🎬 50m 구간별 경주 전개 시뮬레이션 애니메이션 (출발 ➔ 결승선)")
-            st.components.v1.html(build_race_animation_html(race_horses[sh_name], meet=ctx["meet"], target_dist=int(sh_name.split("(")[1].replace("m)", "")), rc_no=rc_num), height=435, scrolling=False)
-
+            st.components.v1.html(build_race_animation_html(cur_horses, meet=ctx["meet"], target_dist=int(sh_name.split("(")[1].replace("m)", "")), rc_no=rc_num), height=435, scrolling=False)
