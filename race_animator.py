@@ -68,8 +68,10 @@ CAP_STYLES = {
 }
 
 def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
+    sprites = _build_gif_sprites(CAP_STYLES)
     dist = max(800, int(target_dist))
     steps = list(range(0, dist + 1, 50))
+
     if steps[-1] != dist:
         steps.append(dist)
 
