@@ -405,22 +405,28 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
 
           for (let m = 0; m <= DATA.dist; m += 100) {{
             const mx = leaderScreenX - (leaderM - m) * pxPerM;
-            if (mx < -40 || mx > W + 40) continue;
+            if (mx < -60 || mx > W + 60) continue;
             const isGoal = (m === DATA.dist);
-            ctx.strokeStyle = isGoal ? "#d32f2f" : "rgba(121, 85, 72, 0.25)";
-            ctx.lineWidth = isGoal ? 4 : 1.5;
+            ctx.strokeStyle = isGoal ? "#d32f2f" : "rgba(93, 64, 55, 0.42)";
+            ctx.lineWidth = isGoal ? 5 : 2;
             ctx.beginPath(); ctx.moveTo(mx, 96); ctx.lineTo(mx, H); ctx.stroke();
 
             if (isGoal) {{
               ctx.fillStyle = "#d32f2f";
-              ctx.fillRect(mx - 4, 66, 8, 32);
-              ctx.fillStyle = "#b71c1c"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
-              ctx.fillText("GOAL", mx, 60);
-            }} else if (m % 200 === 0) {{
-              ctx.fillStyle = "#5d4037"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
-              ctx.fillText(m + "m", mx, 110);
+              ctx.fillRect(mx - 5, 56, 10, 42);
+              ctx.beginPath(); ctx.roundRect(mx - 34, 30, 68, 26, 6); ctx.fill();
+              ctx.fillStyle = "#ffffff"; ctx.font = "bold 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              ctx.fillText("GOAL", mx, 43);
+            }} else if (m > 0) {{
+              // 100m 단위 펄롱 표지판 (어두운 녹색 팻말 + 큰 흰색 글씨로 시인성 극대화)
+              ctx.fillStyle = "rgba(27, 94, 32, 0.90)";
+              ctx.beginPath(); ctx.roundRect(mx - 34, 98, 68, 25, 6); ctx.fill();
+              ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.stroke();
+              ctx.fillStyle = "#ffffff"; ctx.font = "bold 16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              ctx.fillText(m + "m", mx, 111);
             }}
           }}
+
 
           ctx.fillStyle = "rgba(255,255,255,0.75)";
           ctx.fillRect(0, H - 6, W, 6);
