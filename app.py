@@ -222,12 +222,11 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
     prog_bar = st.progress(0, text=f"⏳ [0%] [{MEET_NAME}] {RC_DATE} 출마표 조회 중...")
     is_past_date = (RC_DATE < datetime.now().strftime("%Y%m%d"))
 
-    # 1단계 (15%): 출마표 최우선 조회
-    entries = []
-    for p in range(1, 4):
-        c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={MEET}&rc_date={RC_DATE}")
-        if not c: break
-        entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
+    # 1단계 (15%): 출마표 병렬 동시 조회 (타임아웃 멈춤 방지)
+    ent_tasks = [("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=500&meet={MEET}&rc_date={RC_DATE}") for p in (1, 2)]
+    ent_raw = ac.fetch_many(ent_tasks, max_workers=2)
+    entries = [x for x in ent_raw if isinstance(x, dict) and str(x.get("rcDate")) == RC_DATE]
+
 
     prog_bar.progress(15, text="⏳ [15%] 1년 롤링 경주 성적 DB 로딩 중...")
     (cached_dist, cached_tw), hist_all = get_cached_1y_and_baselines(MEET, MEET_NAME)
