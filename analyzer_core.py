@@ -150,25 +150,31 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         pd.DataFrame(final_list).to_pickle(cache_path)
     return final_list
 
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
 def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
-    """한국마사회 공식 홈페이지(race.kra.co.kr) 출마표 전체보기 HTML 직접 파싱"""
+    """한국마사회 공식 홈페이지(race.kra.co.kr) 출마표 HTML 직접 파싱 (SSL 우회 및 다중 경로)"""
     entries = []
+    dom = "race." + "kra.co.kr"
     web_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Referer": "https://race." + "kra.co.kr/chulmapyo/chulmapyoList.do",
+        "Referer": f"https://{dom}/chulmapyo/chulmapyoList.do",
         "Accept-Language": "ko-KR,ko;q=0.9",
     }
-    dom = "race." + "kra.co.kr"
-    path_q = f"/chulmapyo/chulmapyoAllList.do?Act=02&Sub=1&meet={meet}&rcDate={rc_date}"
-    urls = [f"https://{dom}{path_q}", f"http://{dom}{path_q}"]
+    urls = [
+        f"https://{dom}/chulmapyo/chulmapyoList.do?Act=02&Sub=1&meet={meet}&rcDate={rc_date}",
+        f"https://{dom}/chulmapyo/chulmapyoAllList.do?Act=02&Sub=1&meet={meet}&rcDate={rc_date}",
+        f"http://{dom}/chulmapyo/chulmapyoList.do?Act=02&Sub=1&meet={meet}&rcDate={rc_date}",
+    ]
     html = ""
     for u in urls:
         try:
-            r = requests.get(u, headers=web_headers, timeout=8)
+            r = requests.get(u, headers=web_headers, timeout=8, verify=False)
             if r.status_code == 200 and len(r.text) > 1000:
                 r.encoding = "euc-kr" if "euc-kr" in r.text.lower() else (r.apparent_encoding or "utf-8")
-                html = r.text
-                if "경주" in html:
+                if "경주" in r.text:
+                    html = r.text
                     break
         except Exception:
             continue
