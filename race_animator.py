@@ -1,11 +1,17 @@
 import json, base64, io
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageSequence
 
 def _hex_to_rgb(hx):
     hx = hx.lstrip("#")
     return tuple(int(hx[i:i+2], 16) for i in (0, 2, 4))
 
-def _build_gif_sprites(cap_styles):
+@lru_cache(maxsize=1)
+def _build_gif_sprites_cached():
+    return _build_gif_sprites_impl(CAP_STYLES)
+
+def _build_gif_sprites_impl(cap_styles):
+
     """horse-jockey.gif의 모든 프레임을 살려 배경 투명화 + 1~16번 공식 모자·안장색 변환 후 애니메이션 GIF로 저장"""
     sprites = {}
     try:
@@ -78,7 +84,7 @@ CAP_STYLES = {
 }
 
 def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
-    sprites = _build_gif_sprites(CAP_STYLES)
+    sprites = _build_gif_sprites_cached()
     dist = max(800, int(target_dist))
     steps = list(range(0, dist + 1, 50))
     if steps[-1] != dist:
