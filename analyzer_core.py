@@ -151,59 +151,38 @@ def load_1y_history(meet: str, meet_name: str) -> list:
     return final_list
 
 def fetch_entries_fallback(meet: str, rc_date: str) -> list:
-    """1순위 OpenAPI 경주별(1~12R) 인덱스 병렬 조회 -> 2순위 KRA 공식 출마표 전체보기 웹 파싱"""
-    # 1순위: 경주번호(rc_no=1~12) 단위 소량 병렬 조회로 DB 타임아웃(SERVICETIMEOUT) 회피
+    """출마표 3중 안정 수집 (1: 경주별 병렬 API -> 2: 전체 페이지 API -> 3: 성공 시 캐시 저장 및 복구)"""
+    os.makedirs("cache", exist_ok=True)
+    ent_cache = os.path.join("cache", f"entry_{rc_date}_{meet}.pkl")
+
+    # 1순위: 경주번호(1~12R) 소량 병렬 조회 (DB 부하 최소화)
     tasks_by_rc = [
         ("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=30&meet={meet}&rc_date={rc_date}&rc_no={r}")
         for r in range(1, 13)
     ]
-    raw = fetch_many(tasks_by_rc, max_workers=6)
+    raw = fetch_many(tasks_by_rc, max_workers=4)
     entries = [x for x in raw if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
+
+    # 2순위: 1순위 실패 시 단건 1페이지(200행) 단독 호출 (동시접속 제한 우회)
+    if not entries:
+        raw_single = fetch("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=200&meet={meet}&rc_date={rc_date}", retries=3, timeout=15)
+        entries = [x for x in raw_single if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
+
+    # 성공 시 캐시에 즉시 저장해 두어 서버 재지연 시에도 0.01초 복구
     if entries:
+        try:
+            pd.DataFrame(entries).to_pickle(ent_cache)
+        except Exception:
+            pass
         return entries
 
-    # 2순위: 한국마사회 공식 출마표 전체보기 웹페이지 직접 파싱 (외부 패키지 불필요)
-    try:
-        base_url = "http://race." + "kra.co.kr/chulmapyo/chulmapyoAllList.do"
-        url = f"{base_url}?Act=02&Sub=1&meet={meet}&rcDate={rc_date}"
-        r = _SESSION.get(url, timeout=10)
-        r.encoding = "euc-kr"
-        html = r.text
-        if r.status_code == 200 and "경주" in html:
-            # 경주 섹션 단위로 분리
-            blocks = re.split(r"(?=제?\s*\d+\s*경주)", html)
-            for blk in blocks:
-                m_rc = re.search(r"제?\s*(\d+)\s*경주", blk[:200])
-                m_dist = re.search(r"(\d{3,4})\s*m", blk[:400], re.I)
-                if not (m_rc and m_dist):
-                    continue
-                cur_rc = int(m_rc.group(1))
-                cur_dist = int(m_dist.group(1))
-                m_rk = re.search(r"([국혼]\d등급|오픈)", blk[:400])
-                cur_rank = m_rk.group(1) if m_rk else ""
+    # 3순위: API 서버가 일시 다운된 경우 직전에 성공해 둔 당일 캐시에서 즉시 복구
+    if os.path.exists(ent_cache):
+        try:
+            df_e = pd.read_pickle(ent_cache)
+            if not df_e.empty:
+                return df_e.to_dict("records")
+        except Exception:
+            pass
 
-                for tr_html in re.findall(r"<tr[^>]*>(.*?)</tr>", blk, re.S | re.I):
-                    tds = [re.sub(r"<[^>]+>", " ", td).strip() for td in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr_html, re.S | re.I)]
-                    tds = [re.sub(r"\s+", " ", t) for t in tds if t.strip()]
-                    if len(tds) >= 6 and tds[0].isdigit() and 1 <= int(tds[0]) <= 16:
-                        no = int(tds[0])
-                        hr_name = re.sub(r"\(.*?\)", "", tds[1]).strip()
-                        budam, jk_name, tr_name = 0.0, "", ""
-                        for cell in tds[2:]:
-                            if re.match(r"^\d{2}(\.\d)?$", cell) and 48.0 <= float(cell) <= 65.0:
-                                budam = float(cell)
-                            elif re.match(r"^[가-힣]{2,4}$", cell) and not jk_name:
-                                jk_name = cell
-                            elif re.match(r"^[가-힣]{2,4}$", cell) and jk_name and not tr_name:
-                                tr_name = cell
-                        if hr_name and budam > 0:
-                            entries.append({
-                                "rcDate": rc_date, "rcNo": cur_rc, "rcDist": cur_dist,
-                                "chulNo": no, "hrName": hr_name, "jkName": jk_name,
-                                "trName": tr_name, "wgBudam": budam, "rank": cur_rank,
-                                "ordBigo": tds[-1] if any(w in tds[-1] for w in ("취소", "제외")) else ""
-                            })
-    except Exception:
-        pass
-    return entries
-
+    return []
