@@ -162,7 +162,6 @@ def build_track_png(horses, meet="1"):
             if top_grid[ri][ci] != "":
                 draw_badge(top_start_x + ci * 50, 16 + ri * 24, top_grid[ri][ci], show_extra=True)
 
-
     bot_start_x = 260 if is_jeju else 185
     for ri in range(4):
         for ci in range(5):
@@ -170,7 +169,7 @@ def build_track_png(horses, meet="1"):
                 draw_badge(bot_start_x + ci * 50, 234 + ri * 24, bot_grid[ri][ci])
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="PNG", compress_level=1)
     return buf.getvalue()
 
 def build_track_zoom_html(horses, meet="1"):
