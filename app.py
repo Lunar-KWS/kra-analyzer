@@ -41,6 +41,43 @@ with col2:
     RC_DATE = sel_date.strftime("%Y%m%d")
 with col3:
     TODAY_TRACK = st.selectbox("당일 주로 상태", TRACK_LIST, index=1)
+
+
+def apply_entry_changes(entries, meet, rc_date, target_rc_no=None):
+    """당일 출전취소·경주제외·기수변경을 모든 KRA 변경 API에서 병렬 조회해 즉시 반영"""
+    chg_tasks = [
+        ("/B551015/API26_2/entryChange_2", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={rc_date}"),
+        ("/B551015/API26_2/raceChange_2", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={rc_date}"),
+        ("/B551015/API43_1/raceChangeInfo_1", f"pageNo=1&numOfRows=300&meet={meet}&rc_date={rc_date}"),
+    ]
+    chg_list = ac.fetch_many(chg_tasks, max_workers=3)
+    for chg in chg_list:
+        if not isinstance(chg, dict):
+            continue
+        c_rc = ac.parse_int_safe(chg.get("rcNo", 0))
+        if target_rc_no is not None and c_rc != target_rc_no:
+            continue
+        c_no = ac.parse_int_safe(chg.get("chulNo", 0))
+        c_nm = str(chg.get("hrName", "") or chg.get("chgHrName", "") or "").strip()
+        full_txt = " ".join(str(v) for v in chg.values() if v is not None)
+        after_jk = str(
+            chg.get("afterJkName", "") or chg.get("chgAfter", "") or chg.get("afterInfo", "") or chg.get("jkName", "") or ""
+        ).strip()
+
+        for ent in entries:
+            if ac.parse_int_safe(ent.get("rcNo", 0)) != c_rc:
+                continue
+            if (c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm):
+                if any(k in full_txt for k in ("취소", "제외", "실격")):
+                    ent["ordBigo"] = "출전취소/제외"
+                    ent["jkName"] = "취소"
+                elif "기수" in full_txt and after_jk:
+                    clean_jk = after_jk.split("(")[0].split("→")[-1].strip()
+                    if clean_jk and clean_jk not in ("-", "없음"):
+                        ent["jkName"] = clean_jk
+                    if chg.get("wgBudam"):
+                        ent["wgBudam"] = chg.get("wgBudam")
+
 def analyze_single_race(rc_no, ctx):
     MEET, MEET_NAME, RC_DATE, TODAY_TRACK = ctx["meet"], ctx["meet_name"], ctx["rc_date"], ctx["today_track"]
     entries, sec_map, hist_by_horse = ctx["entries"], ctx["sec_map"], ctx["hist_by_horse"]
@@ -52,12 +89,8 @@ def analyze_single_race(rc_no, ctx):
     s1_off, g3_off, g1_off = (0.5, 0.7, 0.5) if MEET == "4" else (0.0, 0.0, 0.0)
     g3_max, g1_max = (62.0, 23.0) if MEET == "2" else (46.0, 18.0)
 
-    targets = [
-        x for x in entries
-        if int(x.get("rcNo", 0)) == rc_no
-        and not ac.is_scratched(x)
-        and not any(k in str(x.get("ordBigo", "")) for k in ("취소", "제외"))
-    ]
+    targets = [x for x in entries if int(x.get("rcNo", 0)) == rc_no and not ac.is_scratched(x)]
+
     if not targets:
         return None, None, None
 
@@ -232,27 +265,8 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
     # 3단계 (50%): 당일 취소·제외 및 기수변경 반영
     prog_bar.progress(50, text="⏳ [50%] 당일 출전취소·제외 및 기수변경 반영 중...")
     if not is_past_replay:
-        chg_list = []
-        for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
-            res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={MEET}&rc_date={RC_DATE}")
-            if res_c and isinstance(res_c, list):
-                chg_list.extend(res_c)
-                break
-        for chg in chg_list:
-            if not isinstance(chg, dict): continue
-            c_rc = ac.parse_int_safe(chg.get("rcNo", 0))
-            c_no = ac.parse_int_safe(chg.get("chulNo", 0))
-            c_nm = str(chg.get("hrName", "")).strip()
-            c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
-            after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
-            for ent in entries:
-                if ac.parse_int_safe(ent.get("rcNo", 0)) == c_rc and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
-                    if any(k in c_type for k in ("취소", "제외")):
-                        ent["ordBigo"] = c_type
-                    elif "기수" in c_type and after_val:
-                        ent["jkName"] = after_val.split("(")[0].strip()
-                        if chg.get("wgBudam"):
-                            ent["wgBudam"] = chg.get("wgBudam")
+        apply_entry_changes(entries, MEET, RC_DATE)
+
 
     # 4단계 (65%): 구간별 평균 기록 및 기수·조교사 통계 산출
     prog_bar.progress(65, text="⏳ [65%] 구간 기록(S1F·G3F·G1F) 및 기수·조교사 통계 계산 중...")
@@ -318,24 +332,8 @@ def rerun_single_race_cb(rc_num):
     if new_ent:
         ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + new_ent
 
-    for chg_ep in ("/B551015/API26_2/entryChange_2", "/B551015/API43_1/raceChangeInfo_1"):
-        res_c = ac.fetch(chg_ep, f"pageNo=1&numOfRows=300&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
-        if res_c and isinstance(res_c, list):
-            for chg in res_c:
-                if isinstance(chg, dict) and ac.parse_int_safe(chg.get("rcNo", 0)) == rc_num:
-                    c_no = ac.parse_int_safe(chg.get("chulNo", 0))
-                    c_nm = str(chg.get("hrName", "")).strip()
-                    c_type = str(chg.get("chgItem", "") or chg.get("chgReason", "") or chg.get("status", "") or "").strip()
-                    after_val = str(chg.get("afterInfo", "") or chg.get("afterJkName", "") or chg.get("jkName", "") or "").strip()
-                    for ent in ctx["entries"]:
-                        if int(ent.get("rcNo", 0)) == rc_num and ((c_no > 0 and ac.parse_int_safe(ent.get("chulNo", 0)) == c_no) or (c_nm and str(ent.get("hrName", "")).strip() == c_nm)):
-                            if any(k in c_type for k in ("취소", "제외")):
-                                ent["ordBigo"] = c_type
-                            elif "기수" in c_type and after_val:
-                                ent["jkName"] = after_val.split("(")[0].strip()
-                                if chg.get("wgBudam"):
-                                    ent["wgBudam"] = chg.get("wgBudam")
-            break
+    apply_entry_changes(ctx["entries"], ctx["meet"], ctx["rc_date"], target_rc_no=rc_num)
+
 
     new_sh, new_pack, new_h = analyze_single_race(rc_num, ctx)
     if new_sh:
