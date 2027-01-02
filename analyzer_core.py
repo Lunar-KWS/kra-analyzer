@@ -155,13 +155,12 @@ def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
     entries = []
     web_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Referer": "https://kra.co.kr",
+        "Referer": "https://race." + "kra.co.kr/chulmapyo/chulmapyoList.do",
         "Accept-Language": "ko-KR,ko;q=0.9",
     }
-    urls = [
-        f"https://kra.co.kr{meet}&rcDate={rc_date}",
-        f"http://kra.co.kr{meet}&rcDate={rc_date}",
-    ]
+    dom = "race." + "kra.co.kr"
+    path_q = f"/chulmapyo/chulmapyoAllList.do?Act=02&Sub=1&meet={meet}&rcDate={rc_date}"
+    urls = [f"https://{dom}{path_q}", f"http://{dom}{path_q}"]
     html = ""
     for u in urls:
         try:
@@ -173,6 +172,7 @@ def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
                     break
         except Exception:
             continue
+
 
     if not html:
         return []
