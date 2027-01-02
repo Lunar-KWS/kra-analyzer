@@ -133,7 +133,9 @@ def analyze_single_race(rc_no, ctx):
 
     cancel_set = changes.get("cancel", set())
     jk_chg_map = changes.get("jk_change", {})
+    budam_chg_map = changes.get("budam", {})
     wg_chg_map = changes.get("weight", {})
+
 
     targets = []
     for x in entries:
