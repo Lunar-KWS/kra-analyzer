@@ -150,25 +150,109 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         pd.DataFrame(final_list).to_pickle(cache_path)
     return final_list
 
+def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
+    """한국마사회 공식 홈페이지(race.kra.co.kr) 출마표 전체보기 HTML 직접 파싱"""
+    entries = []
+    web_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://kra.co.kr",
+        "Accept-Language": "ko-KR,ko;q=0.9",
+    }
+    urls = [
+        f"https://kra.co.kr{meet}&rcDate={rc_date}",
+        f"http://kra.co.kr{meet}&rcDate={rc_date}",
+    ]
+    html = ""
+    for u in urls:
+        try:
+            r = requests.get(u, headers=web_headers, timeout=8)
+            if r.status_code == 200 and len(r.text) > 1000:
+                r.encoding = "euc-kr" if "euc-kr" in r.text.lower() else (r.apparent_encoding or "utf-8")
+                html = r.text
+                if "경주" in html:
+                    break
+        except Exception:
+            continue
+
+    if not html:
+        return []
+
+    # 각 경주 테이블 단위로 분리하여 파싱
+    cur_rc, cur_dist, cur_rank = 0, 1200, ""
+    for tbl in re.findall(r"<table[^>]*>(.*?)</table>", html, re.S | re.I):
+        plain_hdr = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", tbl[:1200])).strip()
+        m_rc = re.search(r"제?\s*(\d{1,2})\s*경주", plain_hdr)
+        m_dist = re.search(r"(\d{3,4})\s*m", plain_hdr, re.I)
+        if m_rc and m_dist:
+            cur_rc = int(m_rc.group(1))
+            cur_dist = int(m_dist.group(1))
+            m_rk = re.search(r"([국혼]\s*\d\s*등급|오픈|OPEN)", plain_hdr, re.I)
+            cur_rank = re.sub(r"\s+", "", m_rk.group(1)) if m_rk else ""
+
+        if cur_rc <= 0:
+            continue
+
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tbl, re.S | re.I):
+            cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", td)).strip() for td in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+            if len(cells) < 6 or not cells[0].isdigit():
+                continue
+            no = int(cells[0])
+            if not (1 <= no <= 16):
+                continue
+
+            row_txt = " ".join(cells)
+            is_cancel = any(k in row_txt for k in ("취소", "제외", "실격"))
+            hr_name = re.sub(r"\(.*?\)|\[.*?\]", "", cells[1]).strip()
+            budam, jk_name, tr_name, wg_hr, rating, age = 0.0, "", "", "", 0, 3
+
+            for c in cells[2:]:
+                c_clean = re.sub(r"\(.*?\)", "", c).strip()
+                if budam == 0.0 and re.match(r"^\d{2}(\.\d)?$", c_clean) and 47.0 <= float(c_clean) <= 66.0:
+                    budam = float(c_clean)
+                elif re.match(r"^[가-힣]{2,4}$", c_clean):
+                    if not jk_name:
+                        jk_name = c_clean
+                    elif not tr_name:
+                        tr_name = c_clean
+                elif not wg_hr and re.match(r"^\d{3}\s*\([+-]?\d+\)$", c):
+                    wg_hr = c
+                elif rating == 0 and c_clean.isdigit() and 15 <= int(c_clean) <= 140 and budam > 0:
+                    rating = int(c_clean)
+                elif c_clean.isdigit() and 2 <= int(c_clean) <= 10:
+                    age = int(c_clean)
+
+            if hr_name:
+                entries.append({
+                    "rcDate": rc_date,
+                    "rcNo": cur_rc,
+                    "rcDist": cur_dist,
+                    "chulNo": no,
+                    "hrName": hr_name,
+                    "age": age,
+                    "jkName": "취소" if is_cancel else (jk_name or "-"),
+                    "trName": tr_name,
+                    "wgBudam": 0.0 if is_cancel else (budam if budam > 0 else 54.0),
+                    "rank": cur_rank,
+                    "rating": rating,
+                    "wgHr": wg_hr,
+                    "ordBigo": "출전취소/제외" if is_cancel else "",
+                })
+    return entries
+
+
 def fetch_entries_fallback(meet: str, rc_date: str) -> list:
-    """출마표 3중 안정 수집 (1: 경주별 병렬 API -> 2: 전체 페이지 API -> 3: 성공 시 캐시 저장 및 복구)"""
+    """1순위 KRA 공식 홈페이지 웹 출마표(0.5초) -> 2순위 공공데이터포털 OpenAPI -> 3순위 캐시"""
     os.makedirs("cache", exist_ok=True)
     ent_cache = os.path.join("cache", f"entry_{rc_date}_{meet}.pkl")
 
-    # 1순위: 경주번호(1~12R) 소량 병렬 조회 (DB 부하 최소화)
-    tasks_by_rc = [
-        ("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=30&meet={meet}&rc_date={rc_date}&rc_no={r}")
-        for r in range(1, 13)
-    ]
-    raw = fetch_many(tasks_by_rc, max_workers=4)
-    entries = [x for x in raw if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
+    # 1순위: 한국마사회 공식 홈페이지(race.kra.co.kr) 웹 출마표 직접 파싱
+    entries = _parse_kra_web_chulmapyo(meet, rc_date)
 
-    # 2순위: 1순위 실패 시 단건 1페이지(200행) 단독 호출 (동시접속 제한 우회)
+    # 2순위: 해외 IP 차단 등으로 웹 수집 실패 시 공공데이터포털 OpenAPI(API26_2) 호출
     if not entries:
-        raw_single = fetch("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=200&meet={meet}&rc_date={rc_date}", retries=3, timeout=15)
+        raw_single = fetch("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=200&meet={meet}&rc_date={rc_date}", retries=2, timeout=10)
         entries = [x for x in raw_single if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
 
-    # 성공 시 캐시에 즉시 저장해 두어 서버 재지연 시에도 0.01초 복구
     if entries:
         try:
             pd.DataFrame(entries).to_pickle(ent_cache)
@@ -176,7 +260,7 @@ def fetch_entries_fallback(meet: str, rc_date: str) -> list:
             pass
         return entries
 
-    # 3순위: API 서버가 일시 다운된 경우 직전에 성공해 둔 당일 캐시에서 즉시 복구
+    # 3순위: 직전 저장 캐시 복구
     if os.path.exists(ent_cache):
         try:
             df_e = pd.read_pickle(ent_cache)
