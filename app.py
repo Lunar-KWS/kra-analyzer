@@ -36,9 +36,10 @@ with col1:
     MEET_NAME = meet_label.split()[0]
 with col2:
     today = datetime.now()
-    days_to_fri = (4 - today.weekday()) % 7
-    sel_date = st.date_input("경주 날짜 선택", value=today + timedelta(days=days_to_fri))
+    default_dt = today if today.weekday() in (4, 5, 6) else (today + timedelta(days=(4 - today.weekday()) % 7))
+    sel_date = st.date_input("경주 날짜 선택", value=default_dt)
     RC_DATE = sel_date.strftime("%Y%m%d")
+
 with col3:
     TODAY_TRACK = st.selectbox("당일 주로 상태", TRACK_LIST, index=1)
 
