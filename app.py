@@ -322,14 +322,11 @@ def rerun_single_race_cb(rc_num):
     ctx = st.session_state.get("kra_ctx")
     if not ctx:
         return
-    new_ent = []
-    for p in range(1, 4):
-        c = ac.fetch("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=200&meet={ctx['meet']}&rc_date={ctx['rc_date']}")
-        if not c:
-            break
-        new_ent.extend([x for x in c if str(x.get("rcDate")) == ctx["rc_date"] and int(x.get("rcNo", 0)) == rc_num])
+    fresh_all = ac.fetch_entries_fallback(ctx["meet"], ctx["rc_date"])
+    new_ent = [x for x in fresh_all if int(x.get("rcNo", 0)) == rc_num]
     if new_ent:
         ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + new_ent
+
 
     apply_entry_changes(ctx["entries"], ctx["meet"], ctx["rc_date"], target_rc_no=rc_num)
 
