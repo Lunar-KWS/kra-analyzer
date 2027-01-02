@@ -22,6 +22,9 @@ try:
 except Exception:
     st.title("🏇 Stallion 경마 분석기")
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_cached_1y_and_baselines(meet, meet_name):
+    return load_cached_baselines(), ac.load_1y_history(meet, meet_name)
 
 MEET_MAP = {"서울 (토/일)": "1", "제주 (금/토)": "2", "부경 (금/일)": "3", "영천": "4"}
 TRACK_LIST = ["건조", "양호", "다습", "포화", "불량"]
@@ -193,8 +196,7 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
         entries.extend([x for x in c if str(x.get("rcDate")) == RC_DATE])
 
     prog_bar.progress(15, text="⏳ [15%] 1년 롤링 경주 성적 DB 로딩 중...")
-    cached_dist, cached_tw = load_cached_baselines()
-    hist_all = ac.load_1y_history(MEET, MEET_NAME)
+    (cached_dist, cached_tw), hist_all = get_cached_1y_and_baselines(MEET, MEET_NAME)
 
     is_past_replay = False
     if not entries:
@@ -255,11 +257,9 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
     # 4단계 (65%): 구간별 평균 기록 및 기수·조교사 통계 산출
     prog_bar.progress(65, text="⏳ [65%] 구간 기록(S1F·G3F·G1F) 및 기수·조교사 통계 계산 중...")
     rc_nos = sorted(list(set(int(x.get("rcNo", 0)) for x in entries if int(x.get("rcNo", 0)) > 0)))
-    sec_all = []
-    for p in range(1, 15):
-        c = ac.fetch("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}")
-        if not c: break
-        sec_all.extend(c)
+    sec_tasks = [("/B551015/API37_1/sectionRecord_1", f"pageNo={p}&numOfRows=100&meet={MEET}&rc_date={RC_DATE}") for p in range(1, 6)]
+    sec_all = ac.fetch_many(sec_tasks, max_workers=5)
+
     sec_map = {str(x.get("hrName", "")).strip(): x for x in sec_all if x.get("hrName")}
     for x in sec_all:
         if x.get("hrNo"): sec_map[str(x.get("hrNo")).strip().lstrip("0")] = x
