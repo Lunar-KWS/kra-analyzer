@@ -151,39 +151,44 @@ def load_1y_history(meet: str, meet_name: str) -> list:
     return final_list
 
 def fetch_entries_fallback(meet: str, rc_date: str) -> list:
-    """1순위 OpenAPI(API26_2) -> 2순위 KRA 공식 출마표 웹페이지 직접 파싱 우회"""
-    # 1순위: 공공데이터포털 API26_2 빠른 조회 (타임아웃 시 즉시 다음 단계로 우회)
-    ent_tasks = [("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=500&meet={meet}&rc_date={rc_date}") for p in (1, 2)]
-    raw = fetch_many(ent_tasks, max_workers=2)
+    """1순위 OpenAPI 경주별(1~12R) 인덱스 병렬 조회 -> 2순위 KRA 공식 출마표 전체보기 웹 파싱"""
+    # 1순위: 경주번호(rc_no=1~12) 단위 소량 병렬 조회로 DB 타임아웃(SERVICETIMEOUT) 회피
+    tasks_by_rc = [
+        ("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=30&meet={meet}&rc_date={rc_date}&rc_no={r}")
+        for r in range(1, 13)
+    ]
+    raw = fetch_many(tasks_by_rc, max_workers=6)
     entries = [x for x in raw if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
     if entries:
         return entries
 
-    # 2순위: KRA 공식 출마표 웹페이지(race.kra.co.kr) 직접 파싱 우회
+    # 2순위: 한국마사회 공식 출마표 전체보기 웹페이지 직접 파싱 (외부 패키지 불필요)
     try:
-        from bs4 import BeautifulSoup
-        url = f"https://kra.co.kr{meet}&rcDate={rc_date}"
+        base_url = "http://race." + "kra.co.kr/chulmapyo/chulmapyoAllList.do"
+        url = f"{base_url}?Act=02&Sub=1&meet={meet}&rcDate={rc_date}"
         r = _SESSION.get(url, timeout=10)
         r.encoding = "euc-kr"
-        if r.status_code == 200 and "출마표" in r.text:
-            soup = BeautifulSoup(r.text, "html.parser")
-            cur_rc, cur_dist, cur_rank = 0, 1200, ""
-            for tbl in soup.find_all("table"):
-                cap_txt = tbl.get_text(" ", strip=True)
-                m_rc = re.search(r"제?\s*(\d+)\s*경주", cap_txt)
-                m_dist = re.search(r"(\d{3,4})\s*m", cap_txt, re.I)
-                if m_rc and m_dist:
-                    cur_rc = int(m_rc.group(1))
-                    cur_dist = int(m_dist.group(1))
-                    m_rk = re.search(r"([국혼]\d등급|오픈)", cap_txt)
-                    cur_rank = m_rk.group(1) if m_rk else ""
-                for tr in tbl.find_all("tr"):
-                    tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
-                    if len(tds) >= 7 and tds[0].isdigit() and 1 <= int(tds[0]) <= 16 and cur_rc > 0:
+        html = r.text
+        if r.status_code == 200 and "경주" in html:
+            # 경주 섹션 단위로 분리
+            blocks = re.split(r"(?=제?\s*\d+\s*경주)", html)
+            for blk in blocks:
+                m_rc = re.search(r"제?\s*(\d+)\s*경주", blk[:200])
+                m_dist = re.search(r"(\d{3,4})\s*m", blk[:400], re.I)
+                if not (m_rc and m_dist):
+                    continue
+                cur_rc = int(m_rc.group(1))
+                cur_dist = int(m_dist.group(1))
+                m_rk = re.search(r"([국혼]\d등급|오픈)", blk[:400])
+                cur_rank = m_rk.group(1) if m_rk else ""
+
+                for tr_html in re.findall(r"<tr[^>]*>(.*?)</tr>", blk, re.S | re.I):
+                    tds = [re.sub(r"<[^>]+>", " ", td).strip() for td in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr_html, re.S | re.I)]
+                    tds = [re.sub(r"\s+", " ", t) for t in tds if t.strip()]
+                    if len(tds) >= 6 and tds[0].isdigit() and 1 <= int(tds[0]) <= 16:
                         no = int(tds[0])
                         hr_name = re.sub(r"\(.*?\)", "", tds[1]).strip()
-                        budam = 0.0
-                        jk_name, tr_name = "", ""
+                        budam, jk_name, tr_name = 0.0, "", ""
                         for cell in tds[2:]:
                             if re.match(r"^\d{2}(\.\d)?$", cell) and 48.0 <= float(cell) <= 65.0:
                                 budam = float(cell)
@@ -201,3 +206,4 @@ def fetch_entries_fallback(meet: str, rc_date: str) -> list:
     except Exception:
         pass
     return entries
+
