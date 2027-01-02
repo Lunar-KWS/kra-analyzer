@@ -211,7 +211,8 @@ if st.button("🚀 전체 경주 분석 실행", type="primary", use_container_w
 
     if not entries:
         prog_bar.empty()
-        st.error(f"❌ [{MEET_NAME}] {RC_DATE} 출마표 API 응답이 비어 있습니다. 잠시 후 다시 시도해 주세요.")
+        st.error(f"⚠️ 한국마사회(KRA) 출마표 API 서버가 일시적으로 응답 지연(SERVICETIMEOUT) 상태입니다. 1~2분 뒤 다시 [전체 경주 분석 실행]을 눌러 주세요.")
+
         st.stop()
 
     # 2단계 (35%): 주행심사·훈련·질병 정보 수집
