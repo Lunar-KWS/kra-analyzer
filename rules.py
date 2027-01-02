@@ -4,51 +4,42 @@ from time_converter import summarize_horse_features
 from upset_engine import compute_upset_scores
 from rules_extra import apply_extra_rules
 
-_RE_DIGITS = re.compile(r"(\d+)")
-_RE_WG_DIFF = re.compile(r"\(([+-]?\d+)\)")
-
 def parse_grade_num(rank_str):
-    m = _RE_DIGITS.search(str(rank_str or ""))
+    m = re.search(r"(\d+)", str(rank_str or ""))
     return int(m.group(1)) if m else 99
 
 def parse_weight_diff(wg_str):
-    m = _RE_WG_DIFF.search(str(wg_str or ""))
+    m = re.search(r"\(([+-]?\d+)\)", str(wg_str or ""))
     return int(m.group(1)) if m else 0
 
-def calc_days_diff(d1_str, d2_dt):
+def calc_days_diff(d1_str, d2_str):
     try:
         d1 = datetime.strptime(str(d1_str)[:8], "%Y%m%d")
-        return abs((d2_dt - d1).days)
-    except Exception:
-        return -1
+        d2 = datetime.strptime(str(d2_str)[:8], "%Y%m%d")
+        return abs((d2 - d1).days)
+    except Exception: return -1
 
 def calibrated_normal_score(val, mean, std) -> float:
-    if std is None or std <= 0.05:
-        return 78.0
+    if std is None or std <= 0.05: return 78.0
     z = (mean - val) / std
     prob = 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
     return round(65.0 + prob * 27.0, 1)
 
 def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_trainers=None, combo_pairs=None, high_div_jockeys=None, jk_day_focus=None):
-    if not horses:
-        return
     top_jockeys = set(top_jockeys or [])
     top_trainers = set(top_trainers or [])
     combo_pairs = set(combo_pairs or [])
     jk_day_focus = set(jk_day_focus or [])
     today_wet = any(k in str(today_track) for k in ("다습", "포화", "불량"))
-    rc_dist = horses[0]["dist"]
-    rc_dt = datetime.strptime(str(rc_date_str)[:8], "%Y%m%d")
+    rc_dist = horses[0]["dist"] if horses else 1200
 
     mid_speeds = []
     for h in horses:
         s1, g3 = h.get("avg_s1f", 0.0), (h["avg_g3f"] if h["avg_g3f"] < 99.0 else 0.0)
-        if s1 > 0 and g3 > 0:
-            for x in h["hist"]:
-                if x["dist"] >= 1000 and x["rt"] > 0 and (x["dist"] - 800) > 0:
-                    mid_t = x["rt"] - (s1 + g3)
-                    if mid_t > 0:
-                        mid_speeds.append(mid_t / ((x["dist"] - 800) / 100.0))
+        for x in h["hist"]:
+            if x["dist"] >= 1000 and x["rt"] > 0 and s1 > 0 and g3 > 0 and (x["dist"] - 800) > 0:
+                mid_t = x["rt"] - (s1 + g3)
+                if mid_t > 0: mid_speeds.append(mid_t / ((x["dist"] - 800) / 100.0))
     avg_mid_per_100m = (sum(mid_speeds) / len(mid_speeds)) if mid_speeds else 6.4
 
     for h in horses:
@@ -57,6 +48,7 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
         h["is_rookie"] = is_rookie
 
         if meet == "2":
+            # ★ 제주 경마 전용 구간 기본값 및 신마 보정 (제주 900m 평균 75~77초 기준)
             s1 = h.get("avg_s1f", 0.0) if h.get("avg_s1f", 0.0) >= 15.0 else 17.5
             g3 = h["avg_g3f"] if (42.0 <= h["avg_g3f"] < 99.0) else 50.8
             g1 = h["avg_g1f"] if (14.0 <= h["avg_g1f"] < 99.0) else 17.6
@@ -83,6 +75,7 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             if meet == "4": est_time += 2.0
             h["time_src"] = "제주신마구간환산(+1.5초)" if (is_rookie and meet == "2") else ("신마구간환산(+1.3초)" if is_rookie else "구간환산")
 
+        # [수정 후]
         est_time += trial_bonus_sec
         if rc_dist in (1700, 1800): est_time += 0.4
         if rc_dist in (1200, 1700) and no <= 5: est_time -= 0.5
@@ -96,11 +89,11 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
     mean_t = sum(all_est) / len(all_est) if all_est else 75.0
     std_t = math.sqrt(sum((t - mean_t) ** 2 for t in all_est) / len(all_est)) if len(all_est) > 1 else 1.0
 
+    # [수정 후]
     s1f_fast_cut = 16.0 if meet == "2" else 13.9
     front_cnt = sum(1 for h in horses if h["is_front"])
     fast_s1f_cnt = sum(1 for h in horses if 0 < h["adj_s1f"] <= s1f_fast_cut)
 
-    valid_s1s = sorted([h["adj_s1f"] for h in horses if 10.0 <= h["adj_s1f"] <= 20.0])
     valid_g3s = sorted([h["avg_g3f"] for h in horses if 30.0 <= h["avg_g3f"] < 99.0])
     valid_g1s = sorted([h["avg_g1f"] for h in horses if 10.0 <= h["avg_g1f"] < 99.0])
     g3_top2 = valid_g3s[min(1, len(valid_g3s) - 1)] if valid_g3s else 37.8
@@ -111,21 +104,16 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
         tr = h.get("tr", "")
         if tr: tr_counts[tr] = tr_counts.get(tr, 0) + 1
 
-    # 경주 공통 컨텍스트 1회 사전 계산 후 rules_extra에 전달 (중복 루프 제거)
-    race_ctx = {
-        "today_wet": today_wet, "front_cnt": front_cnt, "fast_s1f_cnt": fast_s1f_cnt,
-        "s1_list": valid_s1s, "g3_list": valid_g3s, "g1_list": valid_g1s,
-        "top_jockeys": top_jockeys, "combo_pairs": combo_pairs,
-        "jk_day_focus": jk_day_focus, "mean_t": mean_t,
-    }
-
     for h in horses:
         base_sc = calibrated_normal_score(h["est_time"], mean_t, std_t)
         sc = base_sc
+        feat = h["feat"]
         rsn = [f"기본({base_sc}점/{h['time_src']}:{h['est_time']}초)"]
         no, jk, tr, dist, budam, hist = h["no"], h["jk"], h.get("tr", ""), h["dist"], h["budam"], h["hist"]
         avg_g3, avg_g1 = h["avg_g3f"], h["avg_g1f"]
 
+        # [페이스 밸런스] 백테스트 최고 성공률(85.7%) 단독선행 우대
+        # [수정 후]
         if h["is_front"]:
             if front_cnt == 1 and not (dist == 1700 and no == 1): sc += 8.0; rsn.append("나홀로단독선행버티기(+8)")
             elif fast_s1f_cnt >= 5 and h["adj_s1f"] <= s1f_fast_cut: sc -= 8.0; rsn.append("선행5두↑경합무너짐(-8)")
@@ -139,6 +127,7 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             if avg_g1 <= 14.5: sc += 6.0; rsn.append(f"제주막판G1F강세({avg_g1}초:+6)")
             elif avg_g1 >= 16.5: sc -= 6.0; rsn.append(f"제주막판G1F탄력저하({avg_g1}초:-6)")
 
+
         if tr in top_trainers and jk in top_jockeys: sc += 4.0; rsn.append(f"TOP5마방({tr})+TOP5기수승부(+4)")
         elif tr_counts.get(tr, 0) >= 2 and jk in top_jockeys: sc += 3.0; rsn.append(f"다두출주마방({tr})주력기용(+3)")
 
@@ -148,18 +137,22 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
 
         if hist and not h["is_rookie"]:
             last = hist[0]
-            days_gap = calc_days_diff(last["rcDate"], rc_dt)
+            days_gap = calc_days_diff(last["rcDate"], rc_date_str)
             wg_diff = parse_weight_diff(h.get("wg_hr", ""))
             if wg_diff == 0 and h.get("wg_val", 0) > 0 and last.get("wg_val", 0) > 0: wg_diff = h["wg_val"] - last["wg_val"]
 
+            # [장기휴양 90일↑] 백테스트 결과 체중 유지여도 실패율 72~87% -> 일괄 감점 유지(-6점)
             if days_gap >= 90: sc -= 6.0; rsn.append(f"90일↑장기휴양복귀({days_gap}일:-6)")
             elif 21 <= days_gap <= 35: sc += 2.0; rsn.append(f"최적출주주기({days_gap}일:+2)")
             elif 0 < days_gap <= 14: sc -= 4.0; rsn.append(f"2주연속강행군({days_gap}일:-4)")
 
             if abs(wg_diff) >= 10: sc -= 4.0; rsn.append(f"마체중급변({wg_diff:+d}kg:-4)")
+            # [수정 후]
             budam_cut = 3.0 if meet == "2" else 5.0
             if last["budam"] > 0 and (budam - last["budam"]) >= budam_cut: sc -= 5.0; rsn.append(f"부중+{budam - last['budam']:.1f}kg증가(-5)")
 
+
+            # [실전 입상 검증] 백테스트 최고 핵심 지표 (+6점 상향)
             if last["ord"] <= 3: sc += 6.0; rsn.append(f"직전실전입상검증({last['ord']}착:+6)")
             elif any(x["dist"] == dist and x["ord"] <= 3 for x in hist): sc += 4.0; rsn.append(f"{dist}m실전입상검증(+4)")
 
@@ -185,7 +178,7 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
         if meet != "2" and h["is_front"] and (15.3 <= avg_g1 < 99.0) and (h["est_time"] > mean_t) and not is_dist_cut:
             sc -= 30.0; rsn.append(f"⚠️입상제외대상(선두+G1F평균{avg_g1}초)")
 
-        ex_sc, ex_rsn = apply_extra_rules(h, horses, meet, race_ctx)
+        ex_sc, ex_rsn = apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk_day_focus, mean_t)
         sc += ex_sc
         rsn.extend(ex_rsn)
 

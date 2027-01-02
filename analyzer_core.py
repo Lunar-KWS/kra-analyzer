@@ -1,8 +1,10 @@
-import os, re, time, requests, pandas as pd
+import os, re, time, requests, urllib3, pandas as pd
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from openpyxl.styles import PatternFill, Alignment, Font
 from track_visualizer import draw_track_diagram_excel
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 try:
     import streamlit as st
@@ -150,11 +152,9 @@ def load_1y_history(meet: str, meet_name: str) -> list:
         pd.DataFrame(final_list).to_pickle(cache_path)
     return final_list
 
-import urllib3
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
-    """한국마사회 공식 홈페이지(race.kra.co.kr) 출마표 HTML 직접 파싱 (SSL 우회 및 다중 경로)"""
+    """한국마사회 공식 홈페이지(race.kra.co.kr) 출마표 HTML 직접 파싱 (SSL 우회 포함)"""
     entries = []
     dom = "race." + "kra.co.kr"
     web_headers = {
@@ -179,11 +179,9 @@ def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
         except Exception:
             continue
 
-
     if not html:
         return []
 
-    # 각 경주 테이블 단위로 분리하여 파싱
     cur_rc, cur_dist, cur_rank = 0, 1200, ""
     for tbl in re.findall(r"<table[^>]*>(.*?)</table>", html, re.S | re.I):
         plain_hdr = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", tbl[:1200])).strip()
@@ -245,18 +243,14 @@ def _parse_kra_web_chulmapyo(meet: str, rc_date: str) -> list:
                 })
     return entries
 
-
 def fetch_entries_fallback(meet: str, rc_date: str) -> list:
-    """1순위 KRA 공식 홈페이지 웹 출마표(0.5초) -> 2순위 공공데이터포털 OpenAPI -> 3순위 캐시"""
+    """1순위 KRA 공식 홈페이지 웹 출마표 -> 2순위 공공데이터포털 OpenAPI -> 3순위 로컬 캐시"""
     os.makedirs("cache", exist_ok=True)
     ent_cache = os.path.join("cache", f"entry_{rc_date}_{meet}.pkl")
 
-    # 1순위: 한국마사회 공식 홈페이지(race.kra.co.kr) 웹 출마표 직접 파싱
     entries = _parse_kra_web_chulmapyo(meet, rc_date)
-
-    # 2순위: 해외 IP 차단 등으로 웹 수집 실패 시 공공데이터포털 OpenAPI(API26_2) 호출
     if not entries:
-        raw_single = fetch("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=200&meet={meet}&rc_date={rc_date}", retries=2, timeout=10)
+        raw_single = fetch("/B551015/API26_2/entrySheet_2", f"pageNo=1&numOfRows=200&meet={meet}&rc_date={rc_date}", retries=2, timeout=8)
         entries = [x for x in raw_single if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
 
     if entries:
@@ -266,7 +260,6 @@ def fetch_entries_fallback(meet: str, rc_date: str) -> list:
             pass
         return entries
 
-    # 3순위: 직전 저장 캐시 복구
     if os.path.exists(ent_cache):
         try:
             df_e = pd.read_pickle(ent_cache)
@@ -276,3 +269,130 @@ def fetch_entries_fallback(meet: str, rc_date: str) -> list:
             pass
 
     return []
+def parse_pasted_chulmapyo(raw_text: str, meet: str, rc_date: str) -> list:
+    """마사회 홈페이지 출마표 전체 복사(Ctrl+A -> Ctrl+C) 텍스트 즉시 파싱"""
+    plain = re.sub(r"<[^>]+>", "\t", raw_text)
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in plain.splitlines() if ln.strip()]
+    entries = []
+    cur_rc, cur_dist, cur_rank = 0, 1200, ""
+
+    for ln in lines:
+        m_rc = re.search(r"제?\s*(\d{1,2})\s*경주", ln)
+        m_dist = re.search(r"(\d{3,4})\s*m", ln, re.I)
+        if m_rc and m_dist:
+            cur_rc = int(m_rc.group(1))
+            cur_dist = int(m_dist.group(1))
+            m_rk = re.search(r"([국혼]\s*\d\s*등급|오픈|OPEN)", ln, re.I)
+            cur_rank = re.sub(r"\s+", "", m_rk.group(1)) if m_rk else ""
+            continue
+
+        if cur_rc <= 0:
+            continue
+
+        m_row = re.match(r"^(\d{1,2})\s+([가-힣A-Za-z0-9]+)\s+(.*)$", ln)
+        if m_row and 1 <= int(m_row.group(1)) <= 16:
+            no = int(m_row.group(1))
+            hr_name = m_row.group(2).strip()
+            if hr_name in ("마번", "마명", "합계", "출전두수"):
+                continue
+            rest = m_row.group(3)
+            is_cancel = any(k in ln for k in ("취소", "제외", "실격"))
+            tokens = rest.split()
+            budam, jk_name, tr_name, wg_hr, rating, age = 54.0, "", "", "", 0, 3
+
+            for tk in tokens:
+                tk_c = re.sub(r"\(.*?\)", "", tk).strip()
+                if re.match(r"^\d{2}(\.\d)?$", tk_c) and 47.0 <= float(tk_c) <= 66.0:
+                    budam = float(tk_c)
+                elif re.match(r"^[가-힣]{2,4}$", tk_c) and tk_c not in ("국내산", "외국산", "거세", "암말", "수말"):
+                    if not jk_name:
+                        jk_name = tk_c
+                    elif not tr_name:
+                        tr_name = tk_c
+                elif not wg_hr and re.match(r"^\d{3}\([+-]?\d+\)$", tk):
+                    wg_hr = tk
+                elif rating == 0 and tk_c.isdigit() and 15 <= int(tk_c) <= 140:
+                    rating = int(tk_c)
+                elif tk_c.isdigit() and 2 <= int(tk_c) <= 10:
+                    age = int(tk_c)
+
+            entries.append({
+                "rcDate": rc_date, "rcNo": cur_rc, "rcDist": cur_dist,
+                "chulNo": no, "hrName": hr_name, "age": age,
+                "jkName": "취소" if is_cancel else (jk_name or "-"),
+                "trName": tr_name, "wgBudam": 0.0 if is_cancel else budam,
+                "rank": cur_rank, "rating": rating, "wgHr": wg_hr,
+                "ordBigo": "출전취소/제외" if is_cancel else "",
+            })
+    return entries
+def parse_kra_txt_bytes(file_bytes: bytes, meet: str, rc_date: str) -> list:
+    """마사회 홈페이지 공식 다운로드 출마표 텍스트 파일(.txt, CP949/UTF-8) 파싱"""
+    text = ""
+    for enc in ("cp949", "euc-kr", "utf-8"):
+        try:
+            text = file_bytes.decode(enc)
+            break
+        except Exception:
+            continue
+    if not text:
+        text = file_bytes.decode("cp949", errors="ignore")
+
+    entries = []
+    cur_rc, cur_dist, cur_rank = 0, 1200, ""
+
+    for raw_ln in text.splitlines():
+        ln = re.sub(r"\s+", " ", raw_ln).strip()
+        if not ln:
+            continue
+
+        # 경주 헤더 감지 (예: 제1경주 1200M 국6등급 / 1경주 ... 1200m)
+        m_rc = re.search(r"제?\s*(\d{1,2})\s*경주", ln)
+        m_dist = re.search(r"(\d{3,4})\s*m", ln, re.I)
+        if m_rc and m_dist:
+            cur_rc = int(m_rc.group(1))
+            cur_dist = int(m_dist.group(1))
+            m_rk = re.search(r"([국혼]\s*\d\s*등급|오픈|OPEN)", ln, re.I)
+            cur_rank = re.sub(r"\s+", "", m_rk.group(1)) if m_rk else ""
+            continue
+
+        if cur_rc <= 0:
+            continue
+
+        # 마필 행 감지 (마번 1~16으로 시작하는 줄)
+        m_row = re.match(r"^(\d{1,2})\s+([가-힣A-Za-z0-9]+)\s+(.*)$", ln)
+        if m_row and 1 <= int(m_row.group(1)) <= 16:
+            no = int(m_row.group(1))
+            hr_name = m_row.group(2).strip()
+            if hr_name in ("마번", "마명", "합계", "출전두수", "번호"):
+                continue
+
+            rest = m_row.group(3)
+            is_cancel = any(k in ln for k in ("취소", "제외", "실격"))
+            tokens = rest.split()
+            budam, jk_name, tr_name, wg_hr, rating, age = 54.0, "", "", "", 0, 3
+
+            for tk in tokens:
+                tk_c = re.sub(r"\(.*?\)", "", tk).strip()
+                if re.match(r"^\d{2}(\.\d)?$", tk_c) and 47.0 <= float(tk_c) <= 66.0:
+                    budam = float(tk_c)
+                elif re.match(r"^[가-힣]{2,4}$", tk_c) and tk_c not in ("국내산", "외국산", "거세", "암말", "수말", "혼합"):
+                    if not jk_name:
+                        jk_name = tk_c
+                    elif not tr_name:
+                        tr_name = tk_c
+                elif not wg_hr and re.match(r"^\d{3}\([+-]?\d+\)$", tk):
+                    wg_hr = tk
+                elif rating == 0 and tk_c.isdigit() and 15 <= int(tk_c) <= 140:
+                    rating = int(tk_c)
+                elif tk_c.isdigit() and 2 <= int(tk_c) <= 10:
+                    age = int(tk_c)
+
+            entries.append({
+                "rcDate": rc_date, "rcNo": cur_rc, "rcDist": cur_dist,
+                "chulNo": no, "hrName": hr_name, "age": age,
+                "jkName": "취소" if is_cancel else (jk_name or "-"),
+                "trName": tr_name, "wgBudam": 0.0 if is_cancel else budam,
+                "rank": cur_rank, "rating": rating, "wgHr": wg_hr,
+                "ordBigo": "출전취소/제외" if is_cancel else "",
+            })
+    return entries
