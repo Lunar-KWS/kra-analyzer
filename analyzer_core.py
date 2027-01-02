@@ -14,7 +14,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _SESSION = requests.Session()
 _SESSION.headers.update(HEADERS)
 
-def fetch(path, q, retries=3, timeout=8, retries=2):
+def fetch(path, q, retries=2, timeout=8):
     host = "apis." + "data.go.kr"
     url = f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json"
     for attempt in range(retries):
@@ -56,17 +56,14 @@ def parse_int_safe(val):
 def is_scratched(h: dict) -> bool:
     if not isinstance(h, dict):
         return True
-    # 1. 상태·비고·취소 관련 모든 필드 통합 검사
     check_keys = ("ordBigo", "bigo", "cancle", "cancel", "status", "chgItem", "chgReason", "rcRslt", "remarks")
     for k in check_keys:
         val = str(h.get(k, "") or "").strip()
         if any(w in val for w in ("취소", "제외", "실격", "중지")):
             return True
-    # 2. 전체 값 중 명확한 취소/제외 문구 포함 여부
     all_vals = " ".join(str(v) for v in h.values() if v is not None)
     if any(w in all_vals for w in ("출전취소", "경주제외", "출전제외", "발주제외", "마필취소")):
         return True
-    # 3. 기수 미배정(취소 시 기수명이 '-' 또는 공란으로 변경됨) 및 부담중량 0 이하
     jk = str(h.get("jkName", "") or "").strip()
     if jk in ("", "-", "없음", "취소", "제외"):
         return True
@@ -76,7 +73,6 @@ def is_scratched(h: dict) -> bool:
     except Exception:
         return True
     return False
-
 
 def get_top5_people_2m(hist_df: pd.DataFrame, rc_date_str: str, col_name: str, label: str, min_cnt: int = 10) -> list:
     if hist_df.empty or col_name not in hist_df.columns:
