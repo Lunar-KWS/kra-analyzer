@@ -14,7 +14,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _SESSION = requests.Session()
 _SESSION.headers.update(HEADERS)
 
-def fetch(path, q, retries=3, timeout=14):
+def fetch(path, q, retries=3, timeout=8, retries=2):
     host = "apis." + "data.go.kr"
     url = f"https://{host}{path}?serviceKey={SERVICE_KEY}&{q}&_type=json"
     for attempt in range(retries):
