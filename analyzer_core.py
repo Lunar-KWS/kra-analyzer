@@ -149,3 +149,55 @@ def load_1y_history(meet: str, meet_name: str) -> list:
     if final_list and new_rows:
         pd.DataFrame(final_list).to_pickle(cache_path)
     return final_list
+
+def fetch_entries_fallback(meet: str, rc_date: str) -> list:
+    """1순위 OpenAPI(API26_2) -> 2순위 KRA 공식 출마표 웹페이지 직접 파싱 우회"""
+    # 1순위: 공공데이터포털 API26_2 빠른 조회 (타임아웃 시 즉시 다음 단계로 우회)
+    ent_tasks = [("/B551015/API26_2/entrySheet_2", f"pageNo={p}&numOfRows=500&meet={meet}&rc_date={rc_date}") for p in (1, 2)]
+    raw = fetch_many(ent_tasks, max_workers=2)
+    entries = [x for x in raw if isinstance(x, dict) and str(x.get("rcDate")) == rc_date]
+    if entries:
+        return entries
+
+    # 2순위: KRA 공식 출마표 웹페이지(race.kra.co.kr) 직접 파싱 우회
+    try:
+        from bs4 import BeautifulSoup
+        url = f"https://kra.co.kr{meet}&rcDate={rc_date}"
+        r = _SESSION.get(url, timeout=10)
+        r.encoding = "euc-kr"
+        if r.status_code == 200 and "출마표" in r.text:
+            soup = BeautifulSoup(r.text, "html.parser")
+            cur_rc, cur_dist, cur_rank = 0, 1200, ""
+            for tbl in soup.find_all("table"):
+                cap_txt = tbl.get_text(" ", strip=True)
+                m_rc = re.search(r"제?\s*(\d+)\s*경주", cap_txt)
+                m_dist = re.search(r"(\d{3,4})\s*m", cap_txt, re.I)
+                if m_rc and m_dist:
+                    cur_rc = int(m_rc.group(1))
+                    cur_dist = int(m_dist.group(1))
+                    m_rk = re.search(r"([국혼]\d등급|오픈)", cap_txt)
+                    cur_rank = m_rk.group(1) if m_rk else ""
+                for tr in tbl.find_all("tr"):
+                    tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+                    if len(tds) >= 7 and tds[0].isdigit() and 1 <= int(tds[0]) <= 16 and cur_rc > 0:
+                        no = int(tds[0])
+                        hr_name = re.sub(r"\(.*?\)", "", tds[1]).strip()
+                        budam = 0.0
+                        jk_name, tr_name = "", ""
+                        for cell in tds[2:]:
+                            if re.match(r"^\d{2}(\.\d)?$", cell) and 48.0 <= float(cell) <= 65.0:
+                                budam = float(cell)
+                            elif re.match(r"^[가-힣]{2,4}$", cell) and not jk_name:
+                                jk_name = cell
+                            elif re.match(r"^[가-힣]{2,4}$", cell) and jk_name and not tr_name:
+                                tr_name = cell
+                        if hr_name and budam > 0:
+                            entries.append({
+                                "rcDate": rc_date, "rcNo": cur_rc, "rcDist": cur_dist,
+                                "chulNo": no, "hrName": hr_name, "jkName": jk_name,
+                                "trName": tr_name, "wgBudam": budam, "rank": cur_rank,
+                                "ordBigo": tds[-1] if any(w in tds[-1] for w in ("취소", "제외")) else ""
+                            })
+    except Exception:
+        pass
+    return entries
