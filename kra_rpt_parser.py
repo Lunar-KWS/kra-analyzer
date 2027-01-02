@@ -346,30 +346,63 @@ def parse_dacom55_train(text: str) -> dict:
     return train_sets
 
 def parse_dacom13_changes(text: str) -> dict:
-    changes = {"cancel": set(), "jk_change": {}, "weight": {}}
+    """dacom13 (■ 말취소 / ■ 기수변경 / 출전마체중안내) 실제 KRA 양식 전용 파서"""
+    changes = {"cancel": set(), "jk_change": {}, "budam": {}, "weight": {}}
+    sec = "none"
     cur_rc = 0
+
     for raw_ln in text.splitlines():
         ln = raw_ln.strip()
-        if not ln:
+        if not ln or ln.startswith("---") or ln.startswith("─"):
             continue
-        m_rc = re.search(r"제?\s*(\d{1,2})\s*경주", ln)
+
+        if "말취소" in ln or "취소사유" in ln:
+            sec = "cancel"
+            continue
+        if "기수변경" in ln or ("변경전" in ln and "변경후" in ln):
+            sec = "jk"
+            continue
+        if "마체중" in ln:
+            sec = "weight"
+            continue
+
+        # 1. KRA 표준 변경표 행 감지: 2027/01/02  7R  10  파이널질주  조상범  조한별  52.5  3R 후 허리 통증
+        m_std = re.match(
+            r"^20\d{2}/\d{2}/\d{2}\s+(\d{1,2})R\s+(\d{1,2})\s+([가-힣A-Za-z0-9]+)\s+(.*)$",
+            ln
+        )
+        if m_std:
+            rc_v = int(m_std.group(1))
+            no_v = int(m_std.group(2))
+            hr_v = m_std.group(3).strip()
+            rest = m_std.group(4).strip()
+
+            if sec == "cancel" or any(k in rest for k in ("취소", "제외", "실격")):
+                changes["cancel"].add((rc_v, no_v))
+                changes["cancel"].add((rc_v, hr_v))
+            elif sec == "jk":
+                tks = rest.split()
+                if len(tks) >= 2:
+                    after_jk = re.sub(r"\([+-]?\d+\)", "", tks[1]).strip()
+                    if after_jk and after_jk not in ("-", "없음"):
+                        changes["jk_change"][(rc_v, no_v)] = after_jk
+                if len(tks) >= 3 and re.match(r"^\d{2}(?:\.\d)?$", tks[2]):
+                    changes["budam"][(rc_v, no_v)] = float(tks[2])
+            continue
+
+        # 2. 경주별 출전마체중안내 형식 보조 감지
+        m_rc = re.search(r"(?:제\s*)?(\d{1,2})\s*(?:경주|R\b)", ln)
         if m_rc:
             cur_rc = int(m_rc.group(1))
         m_row = re.match(r"^\s*(\d{1,2})\s+([가-힣A-Za-z0-9]+)\s+(.*)$", ln)
         if cur_rc > 0 and m_row:
             no = int(m_row.group(1))
-            hr = m_row.group(2).strip()
-            rest = m_row.group(3)
-            if any(k in ln for k in ("취소", "제외", "실격")):
-                changes["cancel"].add((cur_rc, no))
-                changes["cancel"].add((cur_rc, hr))
-            m_jk = re.search(r"([가-힣]{2,4})\s*(?:→|->)\s*([가-힣]{2,4})", rest)
-            if m_jk:
-                changes["jk_change"][(cur_rc, no)] = m_jk.group(2)
-            m_wg = re.search(r"(\d{3}\(\s*[+-]?\d+\))", rest)
+            m_wg = re.search(r"(\d{3}(?:[+-]\d+|\(\s*[+-]?\d+\)))", m_row.group(3))
             if m_wg:
                 changes["weight"][(cur_rc, no)] = m_wg.group(1).replace(" ", "")
+
     return changes
+
 
 def save_region_files_to_db(uploaded_files, region_key: str) -> dict:
     """region_key('seoul'|'yeongnam'|'jeju') 전용 파싱 후 출전표·성적·심사·조교·진료·변경을 모두 디스크에 영구 저장"""
