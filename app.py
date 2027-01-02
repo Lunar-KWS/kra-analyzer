@@ -150,6 +150,9 @@ def analyze_single_race(rc_no, ctx):
         ent_copy = dict(x)
         if (rc_no, no_x) in jk_chg_map:
             ent_copy["jkName"] = jk_chg_map[(rc_no, no_x)]
+        if (rc_no, no_x) in budam_chg_map:
+            ent_copy["wgBudam"] = budam_chg_map[(rc_no, no_x)]
+
         if (rc_no, no_x) in wg_chg_map:
             ent_copy["wgHr"] = wg_chg_map[(rc_no, no_x)]
         targets.append(ent_copy)
