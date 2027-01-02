@@ -6,7 +6,6 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
     avg_s1, avg_g3, avg_g1 = h.get("adj_s1f", 0.0), h["avg_g3f"], h["avg_g1f"]
     today_wet = any(k in str(today_track) for k in ("다습", "포화", "불량"))
     front_cnt = sum(1 for x in horses if x["is_front"])
-    # [수정 후]
     s1f_fast_cut = 16.0 if meet == "2" else 13.9
     fast_s1f_cnt = sum(1 for x in horses if 0 < x.get("adj_s1f", 0.0) <= s1f_fast_cut)
 
@@ -25,14 +24,38 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
     elif s1_rank <= 5 and g3_rank <= 5 and g1_rank <= 5:
         sc += 6.0; rsn.append(f"★S1F({s1_rank}위)·G3F({g3_rank}위)·G1F({g1_rank}위)모두5위이내(+6)")
     elif meet != "2" and g3_rank <= 3 and g1_rank <= 2 and h.get("est_time", 999.0) <= mean_t:
-        sc += 4.5; rsn.append(f"★종반추입탄력우수(G3F{g3_rank}위·G1F{g1_rank}위:+4.5)")
+        if front_cnt <= 2 and g1_rank == 1:
+            sc += 5.5; rsn.append(f"★중반체력비축→직선G1F1위역전탄력(+5.5)")
+        else:
+            sc += 4.5; rsn.append(f"★종반추입탄력우수(G3F{g3_rank}위·G1F{g1_rank}위:+4.5)")
     elif meet != "2" and s1_rank > 5 and (14.0 <= avg_g1 < 99.0):
         pen = -3.0 if h.get("est_time", 999.0) <= mean_t else -10.0
         sc += pen; rsn.append(f"초반하위권(S1F{s1_rank}위)+G1F14초대({avg_g1}초:{int(pen)})")
 
+    # ★ 중반 전개 패턴 분석 (비선행마: 중반 체력 비축 vs 중반 선입권 상승 조기 소모)
+    if (not h["is_front"]) and hist and not h.get("is_rookie"):
+        move_diffs = [
+            (x["s1f_ord"] - x["c3_ord"])
+            for x in hist[:3]
+            if x.get("s1f_ord", 99) < 90 and x.get("c3_ord", 99) < 90 and x["s1f_ord"] >= 6
+        ]
+        c3_avg_hist = sum(x["c3_ord"] for x in hist[:3] if x.get("c3_ord", 99) < 90) / max(1, sum(1 for x in hist[:3] if x.get("c3_ord", 99) < 90))
+        if move_diffs:
+            avg_mid_move = sum(move_diffs) / len(move_diffs)
+            if avg_mid_move >= 3.0 or c3_avg_hist <= 4.5:
+                # 초반 후미에서 중반에 선입권(3~4위권)까지 치고 올라오며 체력을 소모 -> 막판 G1F 힘 소진
+                pen_mv = -6.0 if g1_rank >= 4 else -4.0
+                sc += pen_mv
+                rsn.append(f"중반선입상승조기소모(S1F→3C +{avg_mid_move:.1f}계단:{pen_mv:.1f})")
+            elif avg_mid_move <= 1.0 and g1_rank <= 2 and h.get("est_time", 999.0) <= mean_t:
+                # 중반에 무리하지 않고 대열 뒤에서 체력을 아꼈다가 4코너 이후 막판에 힘을 쓰는 패턴
+                sc += 4.5
+                rsn.append(f"중반체력비축→막판G1F({g1_rank}위)스퍼트(+4.5)")
+
 
     if fast_s1f_cnt >= 5 and (not h["is_front"]) and g3_rank <= 3:
         sc += 4.0; rsn.append("선행경합뒷심추입반사이익(+4)")
+
 
     if dist == 1700 and no == 1 and front_cnt == 1 and h["is_front"]:
         sc += 12.0; rsn.append("1700m_1번단독선행특화(+12)")
@@ -67,7 +90,7 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         if today_wet and wet_t and dry_t and ((sum(dry_t)/len(dry_t)) - (sum(wet_t)/len(wet_t))) >= 1.2 and any(x["wet"] and x["ord"] <= 3 for x in hist):
             sc += 3.0; rsn.append("습윤주로1.2초↑단축특화(+3)")
 
-        # 4. 일별훈련 상세정보(API18_1) 기반 조교일수 반영 (승급전 5일 미만 감점 / 장기휴양 10일↑ 가점)
+    # 4. 일별훈련 상세정보(API18_1) 기반 조교일수 반영 (승급전 5일 미만 감점 / 장기휴양 10일↑ 가점)
     tr_days = h.get("train_days", -1)
     if tr_days >= 0 and hist and not h.get("is_rookie"):
         last = hist[0]
@@ -83,7 +106,7 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
     if dis_info:
         sc -= 5.0; rsn.append(f"⚠️최근질병진료({dis_info}:-5)")
 
-    # 6. 경마장별 실제 트랙 제원 기반 2~3열 입체 전개 & 물리적 거리 손실(m) 계산
+    # 6. 경마장별 실제 트랙 제원 기반 초반 자리잡기 & 4코너 외곽 거리 손실(m) 계산
     TRACK_FIRST_CORNER = {
         ("1", 1000): 130, ("1", 1200): 330, ("1", 1300): 430, ("1", 1400): 530,
         ("1", 1600): 200, ("1", 1700): 300, ("1", 1800): 400, ("1", 1900): 500, ("1", 2000): 500, ("1", 2300): 500,
@@ -92,12 +115,10 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         ("2", 800): 150,  ("2", 900): 220,  ("2", 1000): 300, ("2", 1110): 380,
         ("2", 1200): 450, ("2", 1400): 200, ("2", 1610): 300, ("2", 1700): 380, ("2", 1800): 450,
     }
-    valid_s1s = [x.get("adj_s1f", 0.0) for x in horses if 10.0 <= x.get("adj_s1f", 0.0) <= 20.0]
-    if valid_s1s and 10.0 <= avg_s1 <= 20.0:
+    if s1_list and 10.0 <= avg_s1 <= 20.0:
         first_c_dist = TRACK_FIRST_CORNER.get((str(meet), dist), 300)
         req_gap = 0.15 if first_c_dist <= 200 else (0.10 if first_c_dist <= 350 else 0.06)
         m_per_lane = 9.4 if dist >= 1600 else 4.7
-        straight_mult = 1.3 if str(meet) == "2" else 1.0
 
         block_cnt = sum(
             1 for x in horses
@@ -115,14 +136,13 @@ def apply_extra_rules(h, horses, meet, today_track, top_jockeys, combo_pairs, jk
         h["lane_num"] = min(4, block_cnt + 1)
         h["extra_m"] = extra_meters
         if h["no"] <= 3 and block_cnt == 0 and outer_slower >= 2 and first_c_dist <= 250:
-            b_val = 2.0
-            sc += b_val
-            rsn.append(f"1열최내측선점(코너{first_c_dist}m:+{b_val})")
+            sc += 2.0
+            rsn.append(f"1열최내측선점(코너{first_c_dist}m:+2.0)")
         elif extra_meters >= 18.0 and h["no"] >= 7 and str(meet) != "3":
-            p_val = -2.0
-            sc += p_val
-            rsn.append(f"{block_cnt+1}열외곽손실(+{extra_meters}m:{p_val})")
-
+            sc -= 2.0
+            rsn.append(f"{block_cnt+1}열외곽손실(+{extra_meters}m:-2.0)")
+        elif s1_rank >= 9 and h["lane_num"] >= 3 and g1_rank > 1 and meet != "2":
+            sc -= 2.5
+            rsn.append(f"후미자리잡기+4코너외곽선회(-2.5)")
 
     return sc, rsn
-

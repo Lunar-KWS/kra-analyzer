@@ -1,9 +1,14 @@
 import json, base64, io
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageSequence
 
 def _hex_to_rgb(hx):
     hx = hx.lstrip("#")
     return tuple(int(hx[i:i+2], 16) for i in (0, 2, 4))
+
+@lru_cache(maxsize=1)
+def _build_gif_sprites_cached():
+    return _build_gif_sprites(CAP_STYLES)
 
 def _build_gif_sprites(cap_styles):
     """horse-jockey.gif의 모든 프레임을 살려 배경 투명화 + 1~16번 공식 모자·안장색 변환 후 애니메이션 GIF로 저장"""
@@ -57,7 +62,6 @@ def _build_gif_sprites(cap_styles):
         pass
     return sprites
 
-# KRA 공식 출전 번호별 기수 모자·기수복·안장 색상 (1~16번, 11~16번 줄무늬 포함)
 CAP_STYLES = {
     1:  {"bg": "#FFFFFF", "bg2": None,      "fg": "#111111", "bd": "#444444"},
     2:  {"bg": "#FFEB00", "bg2": None,      "fg": "#111111", "bd": "#B5A600"},
@@ -78,7 +82,7 @@ CAP_STYLES = {
 }
 
 def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
-    sprites = _build_gif_sprites(CAP_STYLES)
+    sprites = _build_gif_sprites_cached()
     dist = max(800, int(target_dist))
     steps = list(range(0, dist + 1, 50))
     if steps[-1] != dist:
@@ -88,45 +92,80 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
     rank_map = {h["no"]: idx for idx, h in enumerate(ranked)}
     n = max(1, len(horses))
 
+    # 1단계: 초반 200m 자리잡기 순위 산출
+    s1_base = 17.5 if meet == "2" else 14.3
+    g1_base = 17.6 if meet == "2" else 13.6
+    early_scores = {}
+    for h in horses:
+        s1 = h["adj_s1f"] if h.get("adj_s1f", 0) > 0 else (17.5 if meet == "2" else 14.5)
+        front_bonus = -2.0 if h.get("is_front") else 0.6
+        early_scores[h["no"]] = (s1 - s1_base) * 8.0 + (h["no"] * 0.22) + front_bonus
+
+    early_sorted = sorted(horses, key=lambda x: (early_scores[x["no"]], x["no"]))
+    early_rank_map = {h["no"]: idx for idx, h in enumerate(early_sorted)}
+
+    # 초반 200m 최선두마 1두만 4코너 탈출 전까지 선두(1위) 보호
+    lead_no = early_sorted[0]["no"] if early_sorted else 0
+
+    # 2단계: 중반(200m ~ 4코너 출구) 각 말의 고유 속도 & 3코너 주행 위치 기반 중반 순위 산출
+    mid_scores = {}
+    for h in horses:
+        no = h["no"]
+        if no == lead_no:
+            mid_scores[no] = -999.0  # 선두마는 4코너 전까지 1위 고정
+            continue
+        c3s = [x["c3_ord"] for x in h.get("hist", [])[:3] if x.get("c3_ord", 99) < 90]
+        c3_avg = (sum(c3s) / len(c3s)) if c3s else (early_rank_map[no] + 1.5)
+        est_t = h.get("est_time", 75.0)
+        # 중반 고유 속도(est_time) + 3코너 실제 위치(c3_avg) + 초반 위치(early_rank) 결합
+        mid_scores[no] = (c3_avg * 1.4) + (est_t * 0.35) + (early_rank_map[no] * 0.45)
+
+    mid_sorted = sorted(horses, key=lambda x: (mid_scores[x["no"]], x["no"]))
+    mid_rank_map = {h["no"]: idx for idx, h in enumerate(mid_sorted)}
+
+    # 4코너 탈출 시점(결승선 전 400m) 설정
+    c4_exit_m = max(250, dist - 400)
+
     sim_data = []
     for h in sorted(horses, key=lambda x: x["no"]):
         no = h["no"]
-        hist = h.get("hist", [])
-        s1 = h["adj_s1f"] if h.get("adj_s1f", 0) > 0 else (17.5 if meet == "2" else 14.5)
-        g3 = h["avg_g3f"] if h.get("avg_g3f", 99) < 99 else (51.0 if meet == "2" else 38.8)
         g1 = h["avg_g1f"] if h.get("avg_g1f", 99) < 99 else (17.8 if meet == "2" else 13.8)
-        c3s = [x["c3_ord"] for x in hist[:3] if x.get("c3_ord", 99) < 90]
-        c3_ord = (sum(c3s) / len(c3s)) if c3s else (3.5 if h.get("is_front") else 7.5)
-
-        s1_base = 17.5 if meet == "2" else 14.3
-        g3_base = 50.8 if meet == "2" else 38.5
-        g1_base = 17.6 if meet == "2" else 13.6
+        early_rk = early_rank_map[no]
+        mid_rk = mid_rank_map[no]
         fin_rank = rank_map.get(no, n - 1)
+
+        # 200m 지점 초반 자리잡기 간격
+        gap_200 = early_rk * 1.5
+
+        # 4코너 출구(c4_exit_m) 시점 중반 간격:
+        # 선두마(mid_rk=0)는 0.0m 1위 유지, 나머지 말들은 자기 속도에 따라 선입권(1.6m~)까지 자유롭게 순위 변동
+        if no == lead_no:
+            gap_c4 = 0.0
+        else:
+            gap_c4 = 1.6 + (mid_rk - 1) * 1.35
+
+        # 결승선 통과 시점 최종 격차 (직선주로 막판 뒷심 G1F + 종합순위 반영)
+        final_gap = fin_rank * 2.1 + max(-1.5, (g1 - g1_base) * 2.2)
 
         gaps = []
         for m in steps:
-            rem = dist - m
             if m == 0:
                 gap = 0.0
             elif m <= 200:
-                gap = ((s1 - s1_base) * 20.0 + (no * 0.45)) * (m / 200.0)
-            elif rem > 600:
-                mid_ratio = (m - 200) / max(100, (dist - 800))
-                early_g = (s1 - s1_base) * 20.0 + (no * 0.45)
-                mid_g = (c3_ord - 1.0) * 4.5
-                gap = early_g * (1 - mid_ratio) + mid_g * mid_ratio
-            elif rem > 200:
-                sp_ratio = (600 - rem) / 400.0
-                mid_g = (c3_ord - 1.0) * 4.5
-                g3_g = mid_g + (g3 - g3_base) * 12.0
-                gap = mid_g * (1 - sp_ratio) + g3_g * sp_ratio
+                # 1단계 (0~200m): 초반 선행권 자리잡기
+                gap = gap_200 * (m / 200.0)
+            elif m <= c4_exit_m:
+                # 2단계 (200m ~ 4코너 탈출 전): 선두마는 1위 유지, 나머지는 자기 속도로 선입권까지 자유롭게 순위 교차
+                mid_ratio = (m - 200.0) / max(50.0, float(c4_exit_m - 200.0))
+                smooth_mid = mid_ratio * mid_ratio * (3.0 - 2.0 * mid_ratio)
+                gap = gap_200 * (1.0 - smooth_mid) + gap_c4 * smooth_mid
             else:
-                f_ratio = (200 - rem) / 200.0
-                mid_g = (c3_ord - 1.0) * 4.5
-                g3_g = mid_g + (g3 - g3_base) * 12.0
-                final_g = fin_rank * 4.2 + (g1 - g1_base) * 5.0
-                gap = g3_g * (1 - f_ratio) + final_g * f_ratio
+                # 3단계 (4코너 탈출 후 직선 400m ~ 결승선): 선두마 차단 해제, 아껴둔 뒷심으로 막판 역전 스퍼트
+                sp_ratio = (m - c4_exit_m) / max(50.0, float(dist - c4_exit_m))
+                kick = (sp_ratio ** 1.45) if (no != lead_no and mid_rk >= 4) else (sp_ratio ** 1.05)
+                gap = gap_c4 * (1.0 - kick) + final_gap * kick
             gaps.append(round(gap, 2))
+
 
         st_c = CAP_STYLES.get(no, CAP_STYLES[1])
         sim_data.append({
@@ -140,11 +179,11 @@ def build_race_animation_html(horses, meet="1", target_dist=1200, rc_no=1):
             "img": sprites.get(no, ""),
         })
 
-    # 매 구간 선두(1등) 기준 상대 격차 정규화 (1등이 정확히 dist에 골인)
     for si in range(len(steps)):
         min_g = min(item["gaps"][si] for item in sim_data)
         for item in sim_data:
             item["gaps"][si] = round(item["gaps"][si] - min_g, 2)
+
 
     payload = json.dumps({"dist": dist, "rcNo": rc_no, "steps": steps, "horses": sim_data}, ensure_ascii=False)
 

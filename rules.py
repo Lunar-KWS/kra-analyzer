@@ -166,8 +166,9 @@ def evaluate_race(horses, meet, today_track, rc_date_str, top_jockeys=None, top_
             mid_jam = (last["s1f_ord"] <= 4 and max(last.get("c3_ord", 0), last.get("c4_ord", 0)) >= 8 and last["ord"] >= 4)
             if has_bigo or mid_jam: sc += 4.0; rsn.append(f"직전불운손해반등({'비고:'+bigo if has_bigo else '중반진로방해'}:+4)")
 
-            last_moist = last.get("water_pct", 5.0)
-            if last["ord"] <= 3 and last_moist >= 10.0 and not today_wet: sc -= 6.0; rsn.append(f"직전함수율{int(last_moist)}%입상후건조불리(-6)")
+            last_spd_diff = last.get("spd_diff", 0.0)
+            if last["ord"] <= 3 and last_spd_diff >= 1.0 and not today_wet:
+                sc -= 5.0; rsn.append(f"직전초고속주로(조견표+{last_spd_diff:.1f}초)입상거품보정(-5)")
 
             if any(x["ord"] <= 3 and x["jk"] in top_jockeys for x in hist[:3]) and (jk not in top_jockeys): sc -= 5.0; rsn.append(f"연승TOP5기수→하향교체({jk}:-5)")
             elif (last["jk"] not in top_jockeys) and (jk in top_jockeys): sc += 6.0; rsn.append(f"연승TOP5기수신규기승({jk}:+6)")

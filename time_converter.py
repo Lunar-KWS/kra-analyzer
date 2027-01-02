@@ -2,6 +2,7 @@ import os, re, math
 import numpy as np
 import pandas as pd
 import subprocess, time
+from track_speed_table import adjust_by_speed_table
 
 def parse_rctime_to_sec(time_val) -> float:
     if pd.isna(time_val): return np.nan
@@ -74,6 +75,15 @@ def build_converted_records(
     df = history_df.copy()
 
     df['rcTime_sec'] = df['rcTime'].apply(parse_rctime_to_sec)
+    def _tbl_adj_row(r):
+        rt_v = r['rcTime_sec']
+        if pd.isna(rt_v) or rt_v <= 30.0:
+            return rt_v
+        adj_rt, _, _, _ = adjust_by_speed_table(r.get('meet', ''), r.get('rank', ''), int(r['rcDist']), float(rt_v))
+        return adj_rt
+
+    df['rcTime_sec'] = df.apply(_tbl_adj_row, axis=1)
+
     df['waterPercent'] = df.apply(extract_water_percent, axis=1)
     df['water_bin'] = df['waterPercent'].apply(categorize_water)
     df['rcDist'] = pd.to_numeric(df['rcDist'], errors='coerce')

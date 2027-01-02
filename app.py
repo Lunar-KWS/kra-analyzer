@@ -7,6 +7,7 @@ import analyzer_core as ac
 from track_visualizer import build_track_zoom_html
 from race_animator import build_race_animation_html
 import kra_rpt_parser as kp
+from track_speed_table import adjust_by_speed_table
 
 st.set_page_config(page_title="Stallion 경마 분석기", page_icon="🏇", layout="wide")
 
@@ -119,6 +120,7 @@ with col2:
     RC_DATE = sel_date.strftime("%Y%m%d")
 with col3:
     TODAY_TRACK = st.selectbox("당일 주로 상태", TRACK_LIST, index=1)
+
 def analyze_single_race(rc_no, ctx):
     MEET, MEET_NAME, RC_DATE, TODAY_TRACK = ctx["meet"], ctx["meet_name"], ctx["rc_date"], ctx["today_track"]
     entries, hist_by_horse = ctx["entries"], ctx["hist_by_horse"]
@@ -132,10 +134,10 @@ def analyze_single_race(rc_no, ctx):
     g3_max, g1_max = (62.0, 23.0) if MEET == "2" else (46.0, 18.0)
 
     cancel_set = changes.get("cancel", set())
+    manual_excl = set(ctx.get("manual_exclude", {}).get(rc_no, []))
     jk_chg_map = changes.get("jk_change", {})
     budam_chg_map = changes.get("budam", {})
     wg_chg_map = changes.get("weight", {})
-
 
     targets = []
     for x in entries:
@@ -143,8 +145,9 @@ def analyze_single_race(rc_no, ctx):
             continue
         no_x = ac.parse_int_safe(x.get("chulNo", 0))
         nm_x = str(x.get("hrName", "")).strip()
-        if (rc_no, no_x) in cancel_set or (rc_no, nm_x) in cancel_set:
+        if no_x in manual_excl or (rc_no, no_x) in cancel_set or (rc_no, nm_x) in cancel_set:
             continue
+
         if ac.is_scratched(x):
             continue
         ent_copy = dict(x)
@@ -172,14 +175,24 @@ def analyze_single_race(rc_no, ctx):
         hr_name = str(h.get("hrName", "")).strip()
         raw_my_h = sorted(hist_by_horse.get(hr_name, []), key=lambda x: str(x.get("rcDate", "")), reverse=True)
 
-        # 과거 5전 성적표(dacom11)에서 평균 S1F, G3F, G1F 직접 산출
-        s1_vals = [round(float(x.get("ARcTimeS1f", 0)) + s1_off, 1) for x in raw_my_h[:5] if 11.0 <= float(x.get("ARcTimeS1f", 0) or 0) <= 20.0]
-        g3_vals = [round(float(x.get("bu_3fGTime", 0)) + g3_off, 1) for x in raw_my_h[:5] if 30.0 <= float(x.get("bu_3fGTime", 0) or 0) <= g3_max]
-        g1_vals = [round(float(x.get("bu_1fGTime", 0)) + g1_off, 1) for x in raw_my_h[:5] if 10.0 <= float(x.get("bu_1fGTime", 0) or 0) <= g1_max]
+        # 과거 5전 성적표(dacom11)에서 조견표 기준으로 환산된 S1F, G3F, G1F 산출
+        s1_vals, g3_vals, g1_vals = [], [], []
+        for x in raw_my_h[:5]:
+            rt_x = float(x.get("rcTime", 0) or 0)
+            s1_x = float(x.get("ARcTimeS1f", 0) or 0)
+            g3_x = float(x.get("bu_3fGTime", 0) or 0)
+            g1_x = float(x.get("bu_1fGTime", 0) or 0)
+            _, c_s1, c_g3, c_g1 = adjust_by_speed_table(
+                x.get("meet", MEET_NAME), x.get("rank", ""), int(x.get("rcDist", 0) or 0), rt_x, s1_x, g3_x, g1_x
+            )
+            if 11.0 <= c_s1 <= 20.0: s1_vals.append(round(c_s1 + s1_off, 1))
+            if 30.0 <= c_g3 <= g3_max: g3_vals.append(round(c_g3 + g3_off, 1))
+            if 10.0 <= c_g1 <= g1_max: g1_vals.append(round(c_g1 + g1_off, 1))
 
         avg_s1f = round(sum(s1_vals) / len(s1_vals), 1) if s1_vals else 0.0
         avg_g3f = round(sum(g3_vals) / len(g3_vals), 1) if g3_vals else 99.0
         avg_g1f = round(sum(g1_vals) / len(g1_vals), 1) if g1_vals else 99.0
+
 
         tr_rec = trial_map.get(hr_name, {})
         real_cnt_t = len(raw_my_h) if is_past_replay else max(len(raw_my_h), ac.parse_int_safe(h.get("rcCntT", 0)))
@@ -214,7 +227,8 @@ def analyze_single_race(rc_no, ctx):
             w_pct, rt = float(x.get("waterPercent", 5.0) or 5.0), float(x.get("rcTime_sec", 0) or 0)
             conv_t = float(x.get("converted_rcTime", 0) or 0) if pd.notna(x.get("converted_rcTime")) else 0.0
             spd_idx = float(x.get("speed_index", 0) or 0) if pd.notna(x.get("speed_index")) else None
-            p_hist.append({"no": ac.parse_int_safe(x.get("chulNo", 0)), "rcDate": x.get("rcDate"), "dist": int(x.get("rcDist", 0) or 0), "track": x.get("track", ""), "wet": w_pct >= 10.0, "water_pct": w_pct, "ord": ac.parse_int_safe(x.get("ord", 99)), "rt": rt, "conv_t": conv_t, "spd_idx": spd_idx, "s1f_ord": ac.parse_int_safe(x.get("sjS1fOrd", 99)) or 99, "c3_ord": ac.parse_int_safe(x.get("sj_3cOrd", 99)) or 99, "c4_ord": ac.parse_int_safe(x.get("sj_4cOrd", 99)) or 99, "bigo": str(x.get("ordBigo", "") or "").strip(), "rank": str(x.get("rank", "") or "").strip(), "tool": str(x.get("hrTool", "") or "").strip(), "wg_val": ac.parse_wg_num(x.get("wgHr", "")), "budam": float(x.get("wgBudam", 0) or 0), "jk": x.get("jkName", ""), "rcName": x.get("rcName", "")})
+            p_hist.append({"no": ac.parse_int_safe(x.get("chulNo", 0)), "rcDate": x.get("rcDate"), "dist": int(x.get("rcDist", 0) or 0), "track": x.get("track", ""), "wet": w_pct >= 10.0, "water_pct": w_pct, "ord": ac.parse_int_safe(x.get("ord", 99)), "rt": rt, "conv_t": conv_t, "spd_idx": spd_idx, "spd_diff": float(x.get("track_speed_diff", 0.0) or 0.0), "s1f_ord": ac.parse_int_safe(x.get("sjS1fOrd", 99)) or 99, "c3_ord": ac.parse_int_safe(x.get("sj_3cOrd", 99)) or 99, "c4_ord": ac.parse_int_safe(x.get("sj_4cOrd", 99)) or 99, "bigo": str(x.get("ordBigo", "") or "").strip(), "rank": str(x.get("rank", "") or "").strip(), "tool": str(x.get("hrTool", "") or "").strip(), "wg_val": ac.parse_wg_num(x.get("wgHr", "")), "budam": float(x.get("wgBudam", 0) or 0), "jk": x.get("jkName", ""), "rcName": x.get("rcName", "")})
+
 
         same_dist_rt = [x["rt"] for x in p_hist if x["dist"] == target_dist and 30.0 < x["rt"] < 200.0 and x["ord"] < 90]
         s1_ords = [x["s1f_ord"] for x in p_hist[:3] if x["s1f_ord"] < 99]
@@ -358,7 +372,9 @@ def rerun_single_race_cb(rc_num):
     ctx = st.session_state.get("kra_ctx")
     if not ctx:
         return
+    ctx.setdefault("manual_exclude", {})[rc_num] = st.session_state.get(f"excl_nos_{rc_num}", [])
     _, _, _, fresh_ent, fresh_gd, fresh_chg = kp.load_local_dbs(ctx["meet"])
+
     sub_ent = [x for x in fresh_ent if str(x.get("meet")) == ctx["meet"] and str(x.get("rcDate")) == ctx["rc_date"] and int(x.get("rcNo", 0)) == rc_num]
     if sub_ent:
         ctx["entries"] = [x for x in ctx["entries"] if int(x.get("rcNo", 0)) != rc_num] + sub_ent
@@ -409,24 +425,38 @@ if "race_tables" in st.session_state and st.session_state["race_tables"]:
     rc_num = int(sel_sh.split("경주")[0])
 
     c_top1, c_top2 = st.columns([3, 1])
-    with c_top1:
-        if r_type == "유력": st.success(r_badge)
-        elif r_type == "혼전": st.error(r_badge)
-        else: st.info(r_badge)
-    with c_top2:
+    # 해당 경주 전체 출주마 목록(제외 복원용 원본 기준)에서 제외 마번 선택 바 제공
+    all_rc_horses = [
+        (ac.parse_int_safe(x.get("chulNo", 0)), str(x.get("hrName", "")).strip())
+        for x in ctx["entries"]
+        if int(x.get("rcNo", 0)) == rc_num and not ac.is_scratched(x)
+    ]
+    all_rc_horses = sorted(list(set(all_rc_horses)), key=lambda t: t[0])
+    no_to_label = {no: f"{no}번 {nm}" for no, nm in all_rc_horses}
+
+    c_ex1, c_ex2 = st.columns([4, 1])
+    with c_ex1:
+        st.multiselect(
+            "🚫 제외 마번 선택 (출전취소·경주제외 마번을 고른 뒤 우측 [재분석] 버튼을 누르세요)",
+            options=[no for no, _ in all_rc_horses],
+            default=ctx.get("manual_exclude", {}).get(rc_num, []),
+            format_func=lambda no: no_to_label.get(no, f"{no}번"),
+            key=f"excl_nos_{rc_num}",
+        )
+    with c_ex2:
+        st.write("")
         st.button(
-            f"🔄 {rc_num}경주만 재분석",
-            key=f"re_{rc_num}",
+            "🚫 제외 적용 재분석",
+            key=f"btn_excl_{rc_num}",
             use_container_width=True,
             on_click=rerun_single_race_cb,
             args=(rc_num,),
-            help="추가 RPT(기수변경·취소·마체중) 업로드 후 이 경주만 즉시 재계산합니다"
         )
-
     num_cols = [c for c in ("종합점수", "복병지수", "부중", "평균S1F", "평균G3F", "평균G1F") if c in df_t.columns]
     styler = df_t.style.apply(highlight_upset_row, axis=1).format(
         {c: (lambda v: f"{v:.1f}" if isinstance(v, (int, float)) else v) for c in num_cols}
     )
+
     st.dataframe(styler, use_container_width=True, hide_index=True)
     st.caption("🏇 경주 구간별 전개 예상도 (상단: 3코너 / 하단: G1F 전방 200m ➔ Goal)")
     st.components.v1.html(build_track_zoom_html(cur_horses, meet=ctx["meet"]), height=230, scrolling=False)
